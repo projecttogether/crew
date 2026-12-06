@@ -30,6 +30,11 @@ export const agentChannelSchema = z.object({
   name: z.string().nullable(),
 });
 
+/** How often the bot runs an agent's saved tests by itself. */
+export const TEST_SCHEDULES = ["off", "weekly", "monthly"] as const;
+export const testScheduleSchema = z.enum(TEST_SCHEDULES);
+export type TestSchedule = z.infer<typeof testScheduleSchema>;
+
 export const agentSchema = z.object({
   id: idSchema,
   name: z.string(),
@@ -59,6 +64,8 @@ export const agentSchema = z.object({
   iconUrl: z.string().nullable(),
   /** Look at images (screenshots) attached to questions. Needs a model that reads images. */
   readImages: z.boolean(),
+  /** How often the bot runs the saved tests by itself (set on the test tab). */
+  testSchedule: testScheduleSchema,
   channels: z.array(agentChannelSchema),
   knowledgeSourceIds: z.array(idSchema),
   /** Increases with every change; send it back with an update to detect conflicting edits. */
@@ -220,6 +227,10 @@ export const agentTestSchema = z.object({
   expectation: testExpectationSchema,
   /** For "answer": the answer must cite this URL (optional). */
   expectedUrl: z.string().nullable(),
+  /** A topic-only message by the same person: the question is their reply under it. */
+  headline: z.string().nullable(),
+  /** The question mentions the bot. */
+  mentioned: z.boolean(),
   lastRunAt: z.string().nullable(),
   lastPassed: z.boolean().nullable(),
   lastOutcome: outcomeSchema.nullable(),
@@ -230,22 +241,86 @@ export const agentTestSchema = z.object({
 });
 export type AgentTest = z.infer<typeof agentTestSchema>;
 
+const emptyAsNull = (value: unknown) => (typeof value === "string" && value.trim() === "" ? null : value);
+
 export const agentTestInputSchema = z.object({
   question: z.string().trim().min(1).max(4000),
   expectation: testExpectationSchema,
-  expectedUrl: z.preprocess(
-    (value) => (typeof value === "string" && value.trim() === "" ? null : value),
-    z.url().max(1000).nullable(),
-  ),
+  expectedUrl: z.preprocess(emptyAsNull, z.url().max(1000).nullable()),
+  headline: z.preprocess(emptyAsNull, z.string().trim().max(4000).nullable()).default(null),
+  mentioned: z.boolean().default(false),
 });
 export type AgentTestInput = z.infer<typeof agentTestInputSchema>;
 
-export const testRunResultSchema = z.object({
+export const testScheduleInputSchema = z.object({ schedule: testScheduleSchema });
+
+/** Who started a run: "Run all" on the page, the schedule, or `cli tests run`. */
+export const TEST_RUN_TRIGGERS = ["manual", "schedule", "cli"] as const;
+export type TestRunTrigger = (typeof TEST_RUN_TRIGGERS)[number];
+
+/** "interrupted": the process stopped during the run (a deploy, for example). */
+export const TEST_RUN_STATUSES = ["running", "done", "failed", "interrupted"] as const;
+export type TestRunStatus = (typeof TEST_RUN_STATUSES)[number];
+
+/** A run of all saved tests of an agent, without each test's verdict. */
+export const testRunSchema = z.object({
+  id: idSchema,
+  agentId: idSchema,
+  trigger: z.enum(TEST_RUN_TRIGGERS),
+  status: z.enum(TEST_RUN_STATUSES),
+  /** Why the run failed, or null. */
+  error: z.string().nullable(),
+  /** Provider and model, e.g. "Anthropic claude-haiku-5-5". */
+  model: z.string().nullable(),
+  total: z.number().int(),
+  /** Tests finished so far. */
+  done: z.number().int(),
   passed: z.number().int(),
-  failed: z.number().int(),
-  tests: z.array(agentTestSchema),
+  /** Tests with an expected page; where a search ran; the page among the found passages; cited. */
+  expectedTotal: z.number().int(),
+  expectedSearched: z.number().int(),
+  expectedFound: z.number().int(),
+  expectedCited: z.number().int(),
+  inputTokens: z.number().int(),
+  outputTokens: z.number().int(),
+  startedAt: z.string(),
+  finishedAt: z.string().nullable(),
+  /** Passed tests of the finished run before this one; null for the first. */
+  previousPassed: z.number().int().nullable(),
 });
-export type TestRunResult = z.infer<typeof testRunResultSchema>;
+export type TestRun = z.infer<typeof testRunSchema>;
+
+export const testRunListSchema = z.object({
+  schedule: testScheduleSchema,
+  /** Newest first. */
+  items: z.array(testRunSchema),
+});
+export type TestRunList = z.infer<typeof testRunListSchema>;
+
+/** One test in a run, as it was then: the test may have changed or been deleted since. */
+export const testRunItemSchema = z.object({
+  testId: idSchema,
+  question: z.string(),
+  expectation: testExpectationSchema,
+  expectedUrl: z.string().nullable(),
+  headline: z.string().nullable(),
+  mentioned: z.boolean(),
+  passed: z.boolean(),
+  failure: z.string().nullable(),
+  outcome: outcomeSchema,
+  expectedPageFound: z.boolean().nullable(),
+  expectedPageCited: z.boolean().nullable(),
+});
+export type TestRunItem = z.infer<typeof testRunItemSchema>;
+
+export const testRunDetailSchema = testRunSchema.extend({
+  results: z.array(testRunItemSchema),
+  /** The finished run before this one, to compare with; null for the first. */
+  previous: testRunSchema.nullable(),
+  /** Tests in both runs, unchanged, whose verdict changed: newly failing first. */
+  changes: z.array(testRunItemSchema),
+});
+export type TestRunDetail = z.infer<typeof testRunDetailSchema>;
 
 /**
  * A test that is run without being saved (`cli tests run --stdin`, one JSON

@@ -12,7 +12,7 @@ import { CONFIG_CHANNEL } from "../core/config-events";
 import { encryptSecret } from "../core/crypto";
 import { putStoredSlack, storedSlackSchema } from "../core/settings";
 import { getDb } from "../db/client";
-import { agentTests, auditLog, knowledgeSources, providers, settings } from "../db/schema";
+import { agentTests, auditLog, knowledgeSources, providers, settings, testRuns } from "../db/schema";
 import { setLlmClientFactoryForTests, type LlmClient } from "../llm";
 import { clearTokenCacheForTests } from "../knowledge/search-api";
 import { logger } from "../logger";
@@ -755,6 +755,54 @@ describe("cli tests run", () => {
       ["answer", true, "answered"],
       ["handoff", true, "no_answer"],
     ]);
+    expect(await getDb().select().from(testRuns)).toMatchObject([
+      { trigger: "cli", status: "done", total: 2, done: 2, passed: 2, model: "OpenAI small-model" },
+    ]);
+  });
+
+  it("imports tests, shows the runs and sets how often the bot runs them", async () => {
+    const { agent } = await testAgent();
+    const stdin = [
+      JSON.stringify({ question: "Where is the printer?", expectation: "answer", expectedUrl: null }),
+      JSON.stringify({
+        question: "It prints nothing",
+        expectation: "answer",
+        expectedUrl: "https://it.example.org/printers",
+        headline: "Printer question",
+        mentioned: true,
+      }),
+      JSON.stringify({ question: "Where is the printer?", expectation: "answer" }),
+    ].join("\n");
+    expect(await cli(["tests", "import", "--agent", agent.id], stdin)).toMatchObject({
+      code: 0,
+      stdout: "Saved 2 tests; 1 were saved already.\n",
+    });
+    expect((await cli(["tests", "import", "--agent", agent.id], stdin)).stdout).toBe(
+      "Saved 0 tests; 3 were saved already.\n",
+    );
+    const saved = await getDb().select().from(agentTests).orderBy(agentTests.createdAt);
+    expect(saved.map((test) => [test.question, test.headline, test.mentioned])).toEqual([
+      ["Where is the printer?", null, false],
+      ["It prints nothing", "Printer question", true],
+    ]);
+
+    expect((await cli(["tests", "history", "--agent", agent.id])).stdout).toBe(
+      "Automatic runs: off\nNo runs yet.\n",
+    );
+    expect((await cli(["tests", "run", "--agent", agent.id])).code).toBe(0);
+    expect((await cli(["tests", "history", "--agent", agent.id])).stdout).toMatch(
+      /^Automatic runs: off\n\d{4}-\d\d-\d\d \d\d:\d\d UTC {2}cli {7}2 of 2 passed \(100 %\), expected page found in 1 of 1 searches, cited 1 of 1\n$/,
+    );
+
+    expect((await cli(["tests", "schedule", "--agent", agent.id])).stdout).toBe("off\n");
+    expect(await cli(["tests", "schedule", "--agent", agent.id, "--set", "weekly"])).toMatchObject({
+      code: 0,
+      stdout: "weekly\n",
+    });
+    expect((await cli(["tests", "schedule", "--agent", agent.id, "--set", "daily"])).code).toBe(2);
+    expect((await auditEntries("agent.test_schedule"))[0]).toMatchObject({
+      summary: 'Set the automatic test runs of agent "IT support" to weekly (cli tests schedule)',
+    });
   });
 
   it("refuses a line that is not a test, without repeating it", async () => {

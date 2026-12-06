@@ -32,9 +32,14 @@ Commands:
   cli settings remove <name> --id <id>        delete an entry of a list
   cli settings test <name> [--id <id>]        what the page's test button does
   cli tests run --agent <id> [--json]         run the agent's saved tests, as the page's
-                                              "Run all" does, and save the results
+                                              "Run all" does: saves the results and the run
   cli tests run --agent <id> --stdin [--json] run tests from stdin, one JSON object per
                                               line, without saving them
+  cli tests import --agent <id>               save the tests on stdin as saved tests
+                                              (skips those the agent has)
+  cli tests history --agent <id> [--json]     the agent's test runs, newest first
+  cli tests schedule --agent <id> [--set off|weekly|monthly]
+                                              how often the bot runs the saved tests
   cli help                                    this text
 
 Options of some settings:

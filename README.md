@@ -35,7 +35,8 @@ admin interface ──▶ PostgreSQL ◀── bot reloads agents and settings o
 - **Screenshots:** agents can read images attached to questions.
 - **Test console:** ask an agent a question in the admin interface, see what
   it searched, what it found and what it would post, also for unsaved
-  changes. Saved test questions run again after every change.
+  changes. Saved test questions run on demand or every week or month; the
+  runs are kept, so you can compare them over time.
 - **Conversation log** with 👍/👎 feedback from Slack, and automatic removal
   of message texts after a retention period.
 - **Built to stay up:** the bot runs as its own process and needs no public

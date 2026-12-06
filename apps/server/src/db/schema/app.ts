@@ -10,7 +10,8 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
-import { DEFAULT_HEADLINE_MESSAGE } from "@support-agent/shared/api/agents";
+import { sql } from "drizzle-orm";
+import { DEFAULT_HEADLINE_MESSAGE, type TestRunItem } from "@support-agent/shared/api/agents";
 import type { SearchApiConfig } from "@support-agent/shared/api/knowledge";
 import { users } from "./auth";
 
@@ -64,6 +65,8 @@ export const agents = pgTable("agents", {
   displayName: text("display_name"),
   iconUrl: text("icon_url"),
   readImages: boolean("read_images").notNull().default(true),
+  /** TestSchedule: how often the bot runs the saved tests by itself. */
+  testSchedule: text("test_schedule").notNull().default("off"),
   version: integer("version").notNull().default(1),
   ...timestamps,
 });
@@ -107,9 +110,13 @@ export const agentTests = pgTable(
       .notNull()
       .references(() => agents.id, { onDelete: "cascade" }),
     question: text("question").notNull(),
-    /** answer | silent */
+    /** TestExpectation */
     expectation: text("expectation").notNull(),
     expectedUrl: text("expected_url"),
+    /** A topic-only message by the same person: the question is their reply under it. */
+    headline: text("headline"),
+    /** The question mentions the bot. */
+    mentioned: boolean("mentioned").notNull().default(false),
     lastRunAt: timestamp("last_run_at", { withTimezone: true }),
     lastPassed: boolean("last_passed"),
     lastOutcome: text("last_outcome"),
@@ -118,6 +125,48 @@ export const agentTests = pgTable(
     ...timestamps,
   },
   (table) => [index("idx_agent_tests_agent").on(table.agentId)],
+);
+
+/**
+ * One run of all saved tests of an agent: the counts while it runs, each
+ * test's verdict when it is done. Kept to compare runs over time.
+ */
+export const testRuns = pgTable(
+  "test_runs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    agentId: uuid("agent_id")
+      .notNull()
+      .references(() => agents.id, { onDelete: "cascade" }),
+    /** TestRunTrigger */
+    trigger: text("trigger").notNull(),
+    /** TestRunStatus */
+    status: text("status").notNull().default("running"),
+    error: text("error"),
+    /** Provider and model the tests ran with. */
+    model: text("model"),
+    total: integer("total").notNull(),
+    done: integer("done").notNull().default(0),
+    passed: integer("passed").notNull().default(0),
+    expectedTotal: integer("expected_total").notNull().default(0),
+    expectedSearched: integer("expected_searched").notNull().default(0),
+    expectedFound: integer("expected_found").notNull().default(0),
+    expectedCited: integer("expected_cited").notNull().default(0),
+    inputTokens: integer("input_tokens").notNull().default(0),
+    outputTokens: integer("output_tokens").notNull().default(0),
+    results: jsonb("results").$type<TestRunItem[]>().notNull().default([]),
+    startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+    /** Changes with every finished test while running: a run that stops changing was interrupted. */
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+  },
+  (table) => [
+    index("idx_test_runs_agent").on(table.agentId, table.startedAt),
+    // One run per agent at a time.
+    uniqueIndex("uq_test_runs_running")
+      .on(table.agentId)
+      .where(sql`${table.status} = 'running'`),
+  ],
 );
 
 /**

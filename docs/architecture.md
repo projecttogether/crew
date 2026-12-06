@@ -9,12 +9,12 @@ in [AGENTS.md](../AGENTS.md).
 One Docker image runs every process; `APP_ROLE` (the image's command) picks
 the role:
 
-| Role      | Runs                                                                            |
-| --------- | ------------------------------------------------------------------------------- |
-| `web`     | The admin interface: the React app, its API under `/api/v1`, sign-in.           |
-| `bot`     | The Slack bot: one Socket Mode connection, the answering pipeline, maintenance. |
-| `all`     | Both in one process (simplest setup, one container).                            |
-| `migrate` | Applies the database migrations, then exits.                                    |
+| Role      | Runs                                                                                                 |
+| --------- | ---------------------------------------------------------------------------------------------------- |
+| `web`     | The admin interface: the React app, its API under `/api/v1`, sign-in.                                |
+| `bot`     | The Slack bot: one Socket Mode connection, the answering pipeline, maintenance, scheduled test runs. |
+| `all`     | Both in one process (simplest setup, one container).                                                 |
+| `migrate` | Applies the database migrations, then exits.                                                         |
 
 `compose.yaml` runs `web` and `bot` as separate containers, so the bot keeps
 answering while the admin interface is down or being deployed.
@@ -89,6 +89,20 @@ status are tables.
 The test console, saved tests and `cli tests run` run steps 4 to 7 through
 the same code (`runPipeline`, then `replyFor`), without Slack.
 
+A run of all saved tests (`modules/test-runs.ts`) gets its `test_runs` row
+first; four tests run at a time, each finished one adds to the row's counts,
+and the end stores every test's verdict (question, outcome, failure, whether
+the expected page was found and cited; no answers) to compare runs later.
+**Run all** runs in the web process in the background, `cli tests run` in
+the command's process, and scheduled runs in the bot (`bot/scheduled-tests.ts`):
+every hour, the bot starts the runs that are due, one agent after the other,
+and posts each result to the alert channel. One run per agent at a time (a
+unique index); a scheduled run checks again under the agent's row lock that
+it is still due, so two bot processes don't both run it. A run whose counts stopped for 15 minutes, because its process
+stopped (a deploy, for example), shows as interrupted, and the schedule runs it
+again at the next check; a run that could not start (no model) waits for the
+next due time.
+
 ## Models
 
 `llm/` has two adapters behind one interface (`LlmClient.chatJson`): the
@@ -161,6 +175,8 @@ Messages older than 15 minutes get no late answer (step 2).
 - **Message texts** (question, answer, reason, search queries) are removed
   after the retention period (`retentionDays`, default 90; 0 stores none).
   Outcome, sources, model, timings and tokens stay for a year.
+- **Test runs** keep each saved test's question and verdict, without
+  answers, until the agent is deleted.
 - **Logs and error reports** carry identifiers, never message texts or keys.
 - **Model providers** receive the question, the thread and the passages
   found. Choose providers your organization allows for that data.

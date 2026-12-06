@@ -1,13 +1,24 @@
-import { testCaseSchema, type TestCase, type TestExpectation } from "@support-agent/shared/api/agents";
+import { eq } from "drizzle-orm";
+import {
+  testCaseSchema,
+  testScheduleSchema,
+  type TestCase,
+  type TestExpectation,
+} from "@support-agent/shared/api/agents";
 import { pageOf } from "../agent/reply";
-import { AppError } from "../http/errors";
+import { operator } from "../auth/principal";
 import { getDb } from "../db/client";
+import { agentTests } from "../db/schema";
 import { entityId } from "../http/json";
-import { inParallel, runCase, runSavedTests, testRuntime, type CaseRun } from "../modules/agents";
+import { inParallel, loadAgent, runCase, testColumns, testRuntime, type CaseRun } from "../modules/agents";
+import { listTestRuns, setTestSchedule, startTestRun } from "../modules/test-runs";
 import { UsageError, type CliIo } from "./io";
 import { parse } from "./settings";
 
-const USAGE = "cli tests run --agent <id> [--stdin] [--json]";
+const USAGE = `cli tests run --agent <id> [--stdin] [--json]
+       cli tests import --agent <id>     (tests on stdin)
+       cli tests history --agent <id> [--json]
+       cli tests schedule --agent <id> [--set off|weekly|monthly]`;
 
 /** What `--json` prints for one test. */
 type TestRow = {
@@ -132,22 +143,26 @@ function summary(rows: TestRow[]): string {
   return `${lines.join("\n")}\n`;
 }
 
+/** `--agent <id>`, required by every tests command. */
+function agentOf(values: Record<string, unknown>): string {
+  if (typeof values.agent !== "string") throw new UsageError("--agent <id> is required.", USAGE);
+  return entityId(values.agent);
+}
+
 /**
  * `cli tests run`: the agent's saved tests, as the page's "Run all" runs them
- * (the results are saved), or tests from stdin, which are not saved: a test
- * set generated from the knowledge pages, run before and after a change.
- * Four tests run at a time. Returns the exit code; failed tests are not an error.
+ * (the results are saved and the run goes into the history), or tests from
+ * stdin, which are not saved: a test set generated from the knowledge pages,
+ * run before and after a change. Four tests run at a time. Returns the exit
+ * code; failed tests are not an error.
  */
-export async function testsCommand(args: string[], io: CliIo): Promise<number> {
-  const [command, ...rest] = args;
-  if (command !== "run") throw new UsageError("Unknown tests command.", USAGE);
+async function run(args: string[], io: CliIo): Promise<number> {
   const values = parse(
-    rest,
+    args,
     { agent: { type: "string" }, stdin: { type: "boolean" }, json: { type: "boolean" } },
     USAGE,
   );
-  if (typeof values.agent !== "string") throw new UsageError("--agent <id> is required.", USAGE);
-  const agentId = entityId(values.agent);
+  const agentId = agentOf(values);
   const db = getDb();
   const rows: TestRow[] = [];
   let total = 0;
@@ -170,22 +185,127 @@ export async function testsCommand(args: string[], io: CliIo): Promise<number> {
       return row;
     });
     rows.splice(0, rows.length, ...ordered);
-  } else {
-    const result = await runSavedTests(db, agentId, {
-      onStart: (count) => (total = count),
-      onRun: (test, run) =>
-        progress(
-          rowOf(
-            { id: test.id, line: null, question: test.question, expectation: test.expectation },
-            test.expectedUrl,
-            run,
-          ),
-        ),
-    });
-    if (result.tests.length === 0) throw new AppError(404, "no_tests", "The agent has no saved tests");
-    const order = new Map(result.tests.map((test, index) => [test.id, index]));
-    rows.sort((a, b) => order.get(a.id!)! - order.get(b.id!)!);
+    io.out(values.json ? `${JSON.stringify(rows, null, 2)}\n` : summary(rows));
+    return 0;
   }
-  io.out(values.json ? `${JSON.stringify(rows, null, 2)}\n` : summary(rows));
+
+  const order: number[] = [];
+  const started = await startTestRun(db, agentId, "cli", {
+    onRun: (index, test, caseRun) => {
+      order.push(index);
+      progress(
+        rowOf(
+          { id: test.id, line: null, question: test.question, expectation: test.expectation },
+          test.expectedUrl,
+          caseRun,
+        ),
+      );
+    },
+  });
+  total = started.run.total;
+  const finished = await started.finished;
+  const sorted = rows.map((row, position) => ({ row, index: order[position]! }));
+  sorted.sort((a, b) => a.index - b.index);
+  const ordered = sorted.map(({ row }) => row);
+  io.out(values.json ? `${JSON.stringify(ordered, null, 2)}\n` : summary(ordered));
+  if (finished.status !== "done") {
+    io.err(`The run did not finish: ${finished.error ?? finished.status}\n`);
+    return 1;
+  }
   return 0;
+}
+
+/** `cli tests import`: saves the tests on stdin as the agent's saved tests, skipping those it has. */
+async function importTests(args: string[], io: CliIo): Promise<number> {
+  const agentId = agentOf(parse(args, { agent: { type: "string" } }, USAGE));
+  const cases = casesOf(await io.readStdin());
+  const db = getDb();
+  await loadAgent(db, agentId);
+  const key = (question: string, headline: string | null | undefined) => `${headline ?? ""}\n${question}`;
+  const saved = await db
+    .select({ question: agentTests.question, headline: agentTests.headline })
+    .from(agentTests)
+    .where(eq(agentTests.agentId, agentId));
+  const known = new Set(saved.map((test) => key(test.question, test.headline)));
+  const fresh: TestCase[] = [];
+  for (const { test } of cases) {
+    const id = key(test.question, test.headline);
+    if (known.has(id)) continue;
+    known.add(id);
+    fresh.push(test);
+  }
+  // One at a time, so the saved order (by creation time) follows the lines.
+  for (const test of fresh) {
+    await db.insert(agentTests).values({
+      agentId,
+      ...testColumns({
+        question: test.question,
+        expectation: test.expectation,
+        expectedUrl: test.expectedUrl ?? null,
+        headline: test.headline ?? null,
+        mentioned: test.mentioned,
+      }),
+    });
+  }
+  io.out(`Saved ${fresh.length} tests; ${cases.length - fresh.length} were saved already.\n`);
+  return 0;
+}
+
+/** `cli tests history`: the agent's runs, newest first. */
+async function history(args: string[], io: CliIo): Promise<number> {
+  const values = parse(args, { agent: { type: "string" }, json: { type: "boolean" } }, USAGE);
+  const list = await listTestRuns(getDb(), agentOf(values));
+  if (values.json) {
+    io.out(`${JSON.stringify(list, null, 2)}\n`);
+    return 0;
+  }
+  const lines = [`Automatic runs: ${list.schedule}`];
+  if (list.items.length === 0) lines.push("No runs yet.");
+  for (const item of list.items) {
+    const when = item.startedAt.slice(0, 16).replace("T", " ");
+    const result =
+      item.status === "running"
+        ? `running, ${item.done} of ${item.total} done`
+        : item.status === "done"
+          ? `${item.passed} of ${item.total} passed (${percent(item.passed, item.total)})`
+          : `${item.status}${item.error ? `: ${item.error}` : ""}`;
+    const pages =
+      item.status === "done" && item.expectedTotal > 0
+        ? `, expected page found in ${item.expectedFound} of ${item.expectedSearched} searches, cited ${item.expectedCited} of ${item.expectedTotal}`
+        : "";
+    lines.push(`${when} UTC  ${item.trigger.padEnd(8)}  ${result}${pages}`);
+  }
+  io.out(`${lines.join("\n")}\n`);
+  return 0;
+}
+
+/** `cli tests schedule`: shows or sets how often the bot runs the saved tests. */
+async function schedule(args: string[], io: CliIo): Promise<number> {
+  const values = parse(args, { agent: { type: "string" }, set: { type: "string" } }, USAGE);
+  const agentId = agentOf(values);
+  if (values.set === undefined) {
+    io.out(`${(await loadAgent(getDb(), agentId)).testSchedule}\n`);
+    return 0;
+  }
+  const parsed = testScheduleSchema.safeParse(values.set);
+  if (!parsed.success) throw new UsageError("--set takes off, weekly or monthly.", USAGE);
+  io.out(`${await setTestSchedule(operator("cli tests schedule"), agentId, parsed.data)}\n`);
+  return 0;
+}
+
+/** `cli tests …`. Returns the exit code. */
+export async function testsCommand(args: string[], io: CliIo): Promise<number> {
+  const [command, ...rest] = args;
+  switch (command) {
+    case "run":
+      return run(rest, io);
+    case "import":
+      return importTests(rest, io);
+    case "history":
+      return history(rest, io);
+    case "schedule":
+      return schedule(rest, io);
+    default:
+      throw new UsageError("Unknown tests command.", USAGE);
+  }
 }

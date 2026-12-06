@@ -3,7 +3,7 @@ import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Agent, AgentTest } from "@support-agent/shared/api/agents";
+import type { Agent, AgentTest, TestRun, TestRunDetail } from "@support-agent/shared/api/agents";
 import type { Exchange } from "@support-agent/shared/api/exchanges";
 import type { KnowledgeSource } from "@support-agent/shared/api/knowledge";
 import type { Provider } from "@support-agent/shared/api/providers";
@@ -46,6 +46,7 @@ const agent: Agent = {
   displayName: null,
   iconUrl: null,
   readImages: false,
+  testSchedule: "monthly",
   channels: [{ id: "C01ABCDEF", name: "it-help" }],
   knowledgeSourceIds: [SOURCE_ID],
   version: 3,
@@ -58,12 +59,70 @@ const test: AgentTest = {
   question: "How do I reset my password?",
   expectation: "answer",
   expectedUrl: "https://wiki.example.org/pw",
+  headline: null,
+  mentioned: false,
   lastRunAt: AT,
   lastPassed: false,
   lastOutcome: "no_answer",
   lastAnswer: null,
   lastFailure: "The answer didn't cite https://wiki.example.org/pw",
   createdAt: AT,
+};
+const RUN_ID = "77777777-7777-4777-8777-777777777777";
+const earlierRun: TestRun = {
+  id: "88888888-8888-4888-8888-888888888888",
+  agentId: AGENT_ID,
+  trigger: "schedule",
+  status: "done",
+  error: null,
+  model: "Anthropic claude-sonnet-5-5",
+  total: 207,
+  done: 207,
+  passed: 183,
+  expectedTotal: 147,
+  expectedSearched: 143,
+  expectedFound: 143,
+  expectedCited: 129,
+  inputTokens: 2_281_254,
+  outputTokens: 141_773,
+  startedAt: "2026-11-06T09:00:00.000Z",
+  finishedAt: "2026-11-06T09:25:00.000Z",
+  previousPassed: null,
+};
+const run: TestRun = {
+  ...earlierRun,
+  id: RUN_ID,
+  trigger: "manual",
+  passed: 180,
+  startedAt: AT,
+  finishedAt: AT,
+  previousPassed: 183,
+};
+/** The agent's runs, newest first; tests change it. */
+let runs: TestRun[] = [];
+/** The agent's saved tests; tests change them. */
+let savedTests: AgentTest[] = [];
+/** The next reply of the saved tests: held back until `wait` ends, with the tests read before. */
+let slowTests: { items: AgentTest[]; wait: Promise<void> } | null = null;
+const runDetail: TestRunDetail = {
+  ...run,
+  results: [],
+  previous: earlierRun,
+  changes: [
+    {
+      testId: "66666666-6666-4666-8666-666666666666",
+      question: "How do I reset my password?",
+      expectation: "answer",
+      expectedUrl: "https://wiki.example.org/pw",
+      headline: null,
+      mentioned: false,
+      passed: false,
+      failure: "The agent found no answer",
+      outcome: "no_answer",
+      expectedPageFound: true,
+      expectedPageCited: false,
+    },
+  ],
 };
 const provider: Provider = {
   id: PROVIDER_ID,
@@ -156,7 +215,9 @@ function reply(path: string): { status: number; body: unknown } {
     "/status": status,
     "/agents": { items: [agent] },
     [`/agents/${AGENT_ID}`]: agent,
-    [`/agents/${AGENT_ID}/tests`]: { items: [test] },
+    [`/agents/${AGENT_ID}/tests`]: { items: savedTests },
+    [`/agents/${AGENT_ID}/test-runs`]: { schedule: agent.testSchedule, items: runs },
+    [`/agents/${AGENT_ID}/test-runs/${RUN_ID}`]: runDetail,
     "/providers": { items: [provider] },
     [`/providers/${PROVIDER_ID}/models`]: {
       models: [{ id: "claude-sonnet-5-5", name: "Claude Sonnet 5.5" }],
@@ -187,15 +248,26 @@ let onWrite: (method: string, path: string, body: unknown) => { status: number; 
 });
 
 beforeEach(() => {
+  runs = [run, earlierRun];
+  savedTests = [test];
+  slowTests = null;
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: string, init?: RequestInit) => {
       const path = new URL(input, "http://localhost").pathname.replace(/^\/api\/v1/, "");
       const method = init?.method ?? "GET";
-      const { status, body } =
+      const answer =
         method === "GET"
           ? reply(path)
           : onWrite(method, path, init?.body ? JSON.parse(String(init.body)) : null);
+      const { status } = answer;
+      let { body } = answer;
+      if (method === "GET" && path === `/agents/${AGENT_ID}/tests` && slowTests) {
+        const slow = slowTests;
+        slowTests = null;
+        await slow.wait;
+        body = { items: slow.items };
+      }
       return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
     }),
   );
@@ -235,6 +307,74 @@ describe("pages", () => {
     renderAt(path);
     expect(await screen.findByRole("heading", { level: 1, name: heading })).toBeInTheDocument();
     expect((await screen.findAllByText(text)).length).toBeGreaterThan(0);
+  });
+
+  it("shows the test runs with the change since the run before, and one in detail", async () => {
+    renderAt(`/agents/${AGENT_ID}?tab=test`);
+    const card = (await screen.findByRole("heading", { level: 2, name: "Test runs" })).closest(
+      "[data-slot=card]",
+    ) as HTMLElement;
+    expect(await within(card).findByText("180 of 207 passed (87 %)")).toBeInTheDocument();
+    expect(within(card).getByText("−3")).toBeInTheDocument();
+    expect(within(card).getAllByText("found 100 % · cited 88 %")).toHaveLength(2);
+    expect(within(card).getByText("Schedule")).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Run all automatically" })).toHaveTextContent("Every month");
+
+    await userEvent.click(within(card).getAllByRole("button", { name: "Details of this run" })[0]!);
+    expect(await within(card).findByText(/1 newly failing, 0 newly passing\./)).toBeInTheDocument();
+    expect(within(card).getByText("Newly failing")).toBeInTheDocument();
+    expect(within(card).getByText("The agent found no answer")).toBeInTheDocument();
+  });
+
+  it("starts Run all in the background and shows how far it got", async () => {
+    const writes: string[] = [];
+    onWrite = (method, path) => {
+      writes.push(`${method} ${path}`);
+      runs = [
+        { ...run, id: "99999999-9999-4999-8999-999999999999", status: "running", done: 12, passed: 10 },
+        ...runs,
+      ];
+      return { status: 202, body: runs[0] };
+    };
+    renderAt(`/agents/${AGENT_ID}?tab=test`);
+    const button = await screen.findByRole("button", { name: "Run all" });
+    await waitFor(() => expect(button).toBeEnabled());
+    await userEvent.click(button);
+    expect(await screen.findByRole("button", { name: /Running 12 of 207…/ })).toBeDisabled();
+    expect(writes).toEqual([`POST /agents/${AGENT_ID}/test-runs`]);
+    expect(screen.getByText("12 of 207")).toBeInTheDocument();
+  });
+
+  it("reports a short run that finished before the page saw it running", async () => {
+    const quick: TestRun = {
+      ...run,
+      id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      total: 1,
+      done: 1,
+      passed: 0,
+      previousPassed: null,
+    };
+    onWrite = () => {
+      runs = [quick, ...runs];
+      return { status: 202, body: { ...quick, status: "running", done: 0 } };
+    };
+    renderAt(`/agents/${AGENT_ID}?tab=test`);
+    const button = await screen.findByRole("button", { name: "Run all" });
+    await waitFor(() => expect(button).toBeEnabled());
+    await userEvent.click(button);
+    expect(await screen.findByText("0 passed, 1 failed")).toBeInTheDocument();
+  });
+
+  it("shows the results of a run that finished while the page loaded", async () => {
+    let release!: () => void;
+    // The first load of the tests still holds the results from before the run.
+    slowTests = { items: [test], wait: new Promise((resolve) => (release = resolve)) };
+    savedTests = [{ ...test, lastPassed: true, lastOutcome: "answered", lastFailure: null }];
+    renderAt(`/agents/${AGENT_ID}?tab=test`);
+    expect(await screen.findByText("180 of 207 passed (87 %)")).toBeInTheDocument();
+    release();
+    expect(await screen.findByText("Passed")).toBeInTheDocument();
+    expect(screen.queryByText("The answer didn't cite https://wiki.example.org/pw")).not.toBeInTheDocument();
   });
 
   it("opens a conversation from the address", async () => {
