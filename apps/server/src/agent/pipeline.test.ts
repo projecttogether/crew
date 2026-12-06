@@ -151,6 +151,7 @@ describe("runPipeline", () => {
     expect(result.outcome).toBe("answered");
     expect(result.searchQueries).toEqual(["reset password"]);
     expect(result.sources.map((source) => source.ref)).toEqual(["S1", "S2"]);
+    expect(result.sourcesFound).toBe(2);
     expect(result.citedRefs).toEqual(["S1"]);
     expect(result.answer).toBe("Go to the **portal** and click Reset.");
     expect(result.usage).toEqual({ inputTokens: 200, outputTokens: 20 });
@@ -171,6 +172,11 @@ describe("runPipeline", () => {
     });
     const result = await runPipeline(input({ question: "How does the VPN work?" }));
     expect(result).toMatchObject({ outcome: "no_answer", answer: null, citedRefs: [] });
+    // Without knowledge sources nothing is searched: no count.
+    const alone = await runPipeline(
+      input({ question: "How does the VPN work?", agent: agent({ sources: [] }) }),
+    );
+    expect(alone).toMatchObject({ outcome: "no_answer", sourcesFound: null });
   });
 
   it("uses the fallback model when the main model fails, for the rest of the message", async () => {
@@ -205,6 +211,7 @@ describe("runPipeline", () => {
       outcome: "error",
       error: "IT KB: The search API answered 503",
       answer: null,
+      sourcesFound: null,
     });
   });
 

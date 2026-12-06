@@ -15,6 +15,13 @@
       "when": 1795169796498,
       "tag": "0001_headline_threads",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796528756615,
+      "tag": "0002_sources_found",
+      "breakpoints": true
     }
   ]
 }

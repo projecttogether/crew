@@ -100,6 +100,7 @@ const exchange: Exchange = {
   outcome: "answered",
   reason: "A question about the VPN.",
   sources: [{ title: "VPN", url: "https://wiki.example.org/vpn" }],
+  sourcesFound: 4,
   provider: "Anthropic",
   model: "claude-sonnet-5-5",
   usedFallback: false,
@@ -245,6 +246,7 @@ describe("pages", () => {
       "https://wiki.example.org/vpn",
     ]);
     expect(screen.getByRole("link", { name: "Open in Slack" })).toBeInTheDocument();
+    expect(screen.getByText("4 passages found · 1 cited")).toBeInTheDocument();
   });
 
   it("shows the navigation as text, without the main action, and where the page sits", async () => {

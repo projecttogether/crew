@@ -29,7 +29,10 @@ export function replyFor(
     case "answered": {
       const cited = result.sources.filter((source) => result.citedRefs.includes(source.ref));
       const answer = markdownToMrkdwn(result.answer ?? "", linkableUrls(result.sources, agent.instructions));
-      return { text: [answer, sourcesLine(cited)].filter(Boolean).join("\n\n"), autoLinkUrls: false };
+      return {
+        text: [answer, sourcesLine(cited, linkedPages(answer))].filter(Boolean).join("\n\n"),
+        autoLinkUrls: false,
+      };
     }
     case "no_answer": {
       const message = agent.noAnswerMode === "escalate" ? agent.escalationMessage.trim() : "";
@@ -59,13 +62,36 @@ function linkableUrls(sources: { url: string | null; text: string }[], instructi
   return [...urls, ...urlsIn(instructions)];
 }
 
-/** One line with links to the cited sources, e.g. ":page_facing_up: <url|Title> · <url|Title>". */
-function sourcesLine(sources: { title: string; url: string | null }[]): string | null {
-  const seen = new Set<string>();
+/** A URL's page, for comparing: without its `#section` and the trailing slashes of its path. */
+export function pageOf(url: string): string {
+  try {
+    const parsed = new URL(url);
+    parsed.hash = "";
+    parsed.pathname = parsed.pathname.replace(/\/+$/, "");
+    return parsed.toString();
+  } catch {
+    return url.replace(/#.*$/s, "").replace(/\/+$/, "");
+  }
+}
+
+/** The pages a rendered answer links to (`<url|label>`). */
+function linkedPages(mrkdwn: string): Set<string> {
+  const unescape = (url: string) => url.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+  return new Set(
+    [...mrkdwn.matchAll(/<(https?:\/\/[^|>\s]+)(?:\|[^>]*)?>/gi)].map((match) => pageOf(unescape(match[1]!))),
+  );
+}
+
+/**
+ * One line with links to the cited sources, e.g. ":page_facing_up: <url|Title> · <url|Title>":
+ * each page once (its first cited section), and none the answer already links.
+ */
+function sourcesLine(sources: { title: string; url: string | null }[], linked: Set<string>): string | null {
+  const seen = new Set<string>(linked);
   const links: string[] = [];
   for (const source of sources) {
-    if (!source.url || !isSlackLink(source.url) || seen.has(source.url)) continue;
-    seen.add(source.url);
+    if (!source.url || !isSlackLink(source.url) || seen.has(pageOf(source.url))) continue;
+    seen.add(pageOf(source.url));
     const label = escapeMrkdwn(source.title.replace(/[|\n]/g, " ").trim() || source.url);
     links.push(`<${escapeMrkdwn(source.url)}|${label}>`);
   }

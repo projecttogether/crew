@@ -75,6 +75,7 @@ function result(overrides: Partial<PipelineResult> = {}): PipelineResult {
         text: "x",
       },
     ],
+    sourcesFound: 1,
     citedRefs: ["S1"],
     answer: "Use the printer on floor 2.",
     provider: "Main",
@@ -151,6 +152,7 @@ describe("handleMessage", () => {
       question: "Which printer can I use?",
       answer: "Use the printer on floor 2.\n\n:page_facing_up: <https://it.example.org/p|Printers>",
       sources: [{ title: "Printers", url: "https://it.example.org/p" }],
+      sourcesFound: 1,
       answerTs: "170000001.000100",
       inputTokens: 50,
     });
@@ -207,6 +209,12 @@ describe("handleMessage", () => {
 
     const followUps = { ...deps, config: () => botConfig(agent({ followUpsInThreads: true })) };
     await handleMessage(followUps, message({ thread_ts: root.ts, text: "<@UCOLLEAGUE> can you check?" }));
+    expect(run).toHaveBeenCalledTimes(1);
+    // A colleague who answers the asker is not asking the agent.
+    await handleMessage(
+      followUps,
+      message({ thread_ts: root.ts, user: "UCOLLEAGUE", text: "Take the one on floor 3." }),
+    );
     expect(run).toHaveBeenCalledTimes(1);
     await handleMessage(followUps, message({ thread_ts: root.ts, text: "And in colour?" }));
     expect(run).toHaveBeenCalledTimes(2);

@@ -32,7 +32,7 @@ import { AppError, conflict, notFound, validationError } from "../http/errors";
 import { idParam, jsonBody, requireUser } from "../http/middleware";
 import { loadAgentRuntimes, runtimeFromInput } from "../agent/runtime";
 import { runPipeline, type AgentRuntime, type PipelineResult } from "../agent/pipeline";
-import { replyFor } from "../agent/reply";
+import { pageOf, replyFor } from "../agent/reply";
 import { channelNames } from "../slack/web";
 import { isoRequired, iso } from "./util";
 
@@ -337,7 +337,8 @@ function toTest(row: typeof agentTests.$inferSelect): AgentTest {
   };
 }
 
-const sameUrl = (a: string, b: string) => a.replace(/\/+$/, "") === b.replace(/\/+$/, "");
+/** The same page: passages often link a section of it (`page#section`). */
+const samePage = (a: string, b: string) => pageOf(a) === pageOf(b);
 
 /** Whether a run meets the test's expectation, and why not. */
 export function judge(
@@ -370,7 +371,7 @@ export function judge(
   if (result.outcome === "no_answer") return { passed: false, failure: "The agent found no answer" };
   if (test.expectedUrl) {
     const cited = result.sources.filter((source) => result.citedRefs.includes(source.ref) && source.url);
-    if (!cited.some((source) => sameUrl(source.url!, test.expectedUrl!))) {
+    if (!cited.some((source) => samePage(source.url!, test.expectedUrl!))) {
       return { passed: false, failure: `The answer did not cite ${test.expectedUrl}` };
     }
   }

@@ -80,8 +80,9 @@ On the **Agents** page:
 - **Knowledge sources:** where the agent searches.
 - **Replies:** answer questions without a mention, or only when mentioned.
   Thread replies always need a mention, unless "answer follow-ups in its
-  threads" is on; then replies in threads the agent answered get an answer
-  too, unless they mention someone else.
+  threads" is on; then the person it answered gets an answer to their
+  replies in that thread too, unless they mention someone else. Colleagues'
+  replies there are for people.
 - **When nothing answers the question:** post the escalation message (for
   example "I couldn't find this. Please ask @it-team.") or stay silent.
 - **Wait for the request after a headline:** when a message only names a
@@ -108,19 +109,21 @@ cited, and the message it would post. The console uses the form's current
 values, so you can test changes before saving them.
 
 Save good questions as **tests**: "should answer" (optionally citing a
-given URL), "should stay silent" (thanks, chatter, requests for people), or
+given page; a link to a section of it counts too), "should stay silent" (thanks, chatter, requests for people), or
 "should wait for the request" (headlines).
 Run them after every change to the instructions or the knowledge.
 
 ## Conversation log
 
 **Conversations** lists every message an agent considered: the outcome
-(answered, silent, waits for the request, no answer, error), the reason, the cited sources, model,
-time and tokens, 👍/👎 feedback from Slack, and a link to the message.
+(answered, silent, waits for the request, no answer, error), the reason, the cited sources, how
+many passages the search found, model, time and tokens, 👍/👎 feedback from Slack, and a link to the message.
 Messages the agent never considered (in "mentions" mode, or replies between
 people) are not recorded.
 
-Unanswered and 👎 questions show where the knowledge base needs a page.
+Unanswered and 👎 questions show where the knowledge base needs a page: with
+0 passages found, the search found nothing; with passages found but no
+answer, the pages don't hold the answer.
 
 ## Settings
 

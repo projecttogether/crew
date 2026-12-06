@@ -56,7 +56,7 @@ describe("replyFor", () => {
     const instructions =
       "Tickets: **https://help.example.org/new**, docs <https://wiki.example.org/start|the wiki>.";
     expect(replyFor(answered(answer, sources, ["S1"]), { ...agent, instructions }, null)?.text).toBe(
-      "Use <https://it.example.org/password|the portal>, <https://it.example.org/wifi|Wi-Fi>, <https://wiki.example.org/vpn|VPN>, <https://it.example.org/b|B>, <https://help.example.org/new|the helpdesk> or <https://wiki.example.org/start|the wiki>. Not this.\n\n:page_facing_up: <https://it.example.org/password|Reset your password>",
+      "Use <https://it.example.org/password|the portal>, <https://it.example.org/wifi|Wi-Fi>, <https://wiki.example.org/vpn|VPN>, <https://it.example.org/b|B>, <https://help.example.org/new|the helpdesk> or <https://wiki.example.org/start|the wiki>. Not this.",
     );
   });
 
@@ -75,6 +75,35 @@ describe("replyFor", () => {
       "Done.\n\n:page_facing_up: <https://it.example.org/a|Passwords   IT> · <https://it.example.org/b?x=1&amp;y=2|Wi-Fi &lt;guest&gt;>",
     );
     expect(replyFor(answered("Done.", sources, ["S3"]), agent, null)?.text).toBe("Done.");
+  });
+
+  it("links a page once, and not again in the sources line when the answer links it", () => {
+    const sources = [
+      passage("S1", "Zoom", "https://it.example.org/zoom#accounts"),
+      passage("S2", "Zoom", "https://it.example.org/zoom#recordings"),
+      passage("S3", "Proton Pass", "https://it.example.org/proton-pass"),
+    ];
+    expect(replyFor(answered("Use zoom2@.", sources, ["S1", "S2"]), agent, null)?.text).toBe(
+      "Use zoom2@.\n\n:page_facing_up: <https://it.example.org/zoom#accounts|Zoom>",
+    );
+    expect(
+      replyFor(
+        answered("See [Proton Pass](https://it.example.org/proton-pass/).", sources, ["S1", "S3"]),
+        agent,
+        null,
+      )?.text,
+    ).toBe(
+      "See <https://it.example.org/proton-pass|Proton Pass>.\n\n:page_facing_up: <https://it.example.org/zoom#accounts|Zoom>",
+    );
+    // The query string is part of the page.
+    const pages = [
+      passage("S1", "Page", "https://it.example.org/page?lang=en"),
+      passage("S2", "Page", "https://it.example.org/page/?lang=en#setup"),
+      passage("S3", "Other", "https://it.example.org/page?lang=de"),
+    ];
+    expect(replyFor(answered("Done.", pages, ["S1", "S2", "S3"]), agent, null)?.text).toBe(
+      "Done.\n\n:page_facing_up: <https://it.example.org/page?lang=en|Page> · <https://it.example.org/page?lang=de|Other>",
+    );
   });
 
   it("posts the escalation message escaped, with auto-linking, when nothing answers", () => {

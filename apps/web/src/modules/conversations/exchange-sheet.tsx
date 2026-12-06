@@ -118,6 +118,15 @@ function Details({ exchange }: { exchange: Exchange }) {
         <dd className="font-mono break-all">
           {[exchange.provider, exchange.model].filter(Boolean).join(" · ") || "—"}
         </dd>
+        <dt className="text-muted-foreground">{t("search")}</dt>
+        <dd>
+          {exchange.sourcesFound !== null
+            ? t("searchValue", {
+                found: format.number(exchange.sourcesFound),
+                cited: format.number(exchange.sources.length),
+              })
+            : "—"}
+        </dd>
         <dt className="text-muted-foreground">{t("latency")}</dt>
         <dd>{exchange.latencyMs !== null ? `${format.number(exchange.latencyMs)} ms` : "—"}</dd>
         <dt className="text-muted-foreground">{t("tokens")}</dt>
