@@ -100,6 +100,10 @@ const run: TestRun = {
 };
 /** The agent's runs, newest first; tests change it. */
 let runs: TestRun[] = [];
+/** The agent's saved tests; tests change them. */
+let savedTests: AgentTest[] = [];
+/** The next reply of the saved tests: held back until `wait` ends, with the tests read before. */
+let slowTests: { items: AgentTest[]; wait: Promise<void> } | null = null;
 const runDetail: TestRunDetail = {
   ...run,
   results: [],
@@ -211,7 +215,7 @@ function reply(path: string): { status: number; body: unknown } {
     "/status": status,
     "/agents": { items: [agent] },
     [`/agents/${AGENT_ID}`]: agent,
-    [`/agents/${AGENT_ID}/tests`]: { items: [test] },
+    [`/agents/${AGENT_ID}/tests`]: { items: savedTests },
     [`/agents/${AGENT_ID}/test-runs`]: { schedule: agent.testSchedule, items: runs },
     [`/agents/${AGENT_ID}/test-runs/${RUN_ID}`]: runDetail,
     "/providers": { items: [provider] },
@@ -245,15 +249,25 @@ let onWrite: (method: string, path: string, body: unknown) => { status: number; 
 
 beforeEach(() => {
   runs = [run, earlierRun];
+  savedTests = [test];
+  slowTests = null;
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: string, init?: RequestInit) => {
       const path = new URL(input, "http://localhost").pathname.replace(/^\/api\/v1/, "");
       const method = init?.method ?? "GET";
-      const { status, body } =
+      const answer =
         method === "GET"
           ? reply(path)
           : onWrite(method, path, init?.body ? JSON.parse(String(init.body)) : null);
+      const { status } = answer;
+      let { body } = answer;
+      if (method === "GET" && path === `/agents/${AGENT_ID}/tests` && slowTests) {
+        const slow = slowTests;
+        slowTests = null;
+        await slow.wait;
+        body = { items: slow.items };
+      }
       return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
     }),
   );
@@ -349,6 +363,18 @@ describe("pages", () => {
     await waitFor(() => expect(button).toBeEnabled());
     await userEvent.click(button);
     expect(await screen.findByText("0 passed, 1 failed")).toBeInTheDocument();
+  });
+
+  it("shows the results of a run that finished while the page loaded", async () => {
+    let release!: () => void;
+    // The first load of the tests still holds the results from before the run.
+    slowTests = { items: [test], wait: new Promise((resolve) => (release = resolve)) };
+    savedTests = [{ ...test, lastPassed: true, lastOutcome: "answered", lastFailure: null }];
+    renderAt(`/agents/${AGENT_ID}?tab=test`);
+    expect(await screen.findByText("180 of 207 passed (87 %)")).toBeInTheDocument();
+    release();
+    expect(await screen.findByText("Passed")).toBeInTheDocument();
+    expect(screen.queryByText("The answer didn't cite https://wiki.example.org/pw")).not.toBeInTheDocument();
   });
 
   it("opens a conversation from the address", async () => {

@@ -397,7 +397,11 @@ export function SavedTests(props: {
       watched.current = latest.id;
       return;
     }
-    if (before !== key) void client.invalidateQueries({ queryKey: agentKeys.tests(props.agentId) });
+    if (before !== key) {
+      // Cancelled first: a first load still on its way may hold the results from before the run.
+      const tests = { queryKey: agentKeys.tests(props.agentId), exact: true };
+      void client.cancelQueries(tests).then(() => client.invalidateQueries(tests));
+    }
     if (watched.current !== latest.id) return;
     watched.current = null;
     if (latest.status !== "done") toast.error(latest.error ?? t("runInterrupted"));
