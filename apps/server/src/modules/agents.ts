@@ -34,7 +34,7 @@ import { AppError, conflict, notFound, validationError } from "../http/errors";
 import { idParam, jsonBody, requireUser } from "../http/middleware";
 import { loadAgentRuntimes, runtimeFromInput } from "../agent/runtime";
 import { runPipeline, type AgentRuntime, type PipelineResult } from "../agent/pipeline";
-import { pageOf, replyFor } from "../agent/reply";
+import { linkedPages, pageOf, replyFor } from "../agent/reply";
 import { channelNames } from "../slack/web";
 import { isoRequired, iso } from "./util";
 
@@ -342,6 +342,18 @@ function toTest(row: typeof agentTests.$inferSelect): AgentTest {
 /** The same page: passages often link a section of it (`page#section`). */
 const samePage = (a: string, b: string) => pageOf(a) === pageOf(b);
 
+/** The pages an answer shows: its cited passages' and those it links in its text. */
+function shownPages(
+  result: Pick<PipelineResult, "sources" | "citedRefs">,
+  slackText: string | null,
+): Set<string> {
+  const pages = linkedPages(slackText ?? "");
+  for (const source of result.sources) {
+    if (source.url && result.citedRefs.includes(source.ref)) pages.add(pageOf(source.url));
+  }
+  return pages;
+}
+
 /** Whether a run meets the test's expectation, and why not. */
 export function judge(
   test: { expectation: string; expectedUrl: string | null },
@@ -381,11 +393,8 @@ export function judge(
   if (result.outcome === "headline")
     return { passed: false, failure: "The agent took the message for a headline and waits for the request" };
   if (result.outcome === "no_answer") return { passed: false, failure: "The agent found no answer" };
-  if (test.expectedUrl) {
-    const cited = result.sources.filter((source) => result.citedRefs.includes(source.ref) && source.url);
-    if (!cited.some((source) => samePage(source.url!, test.expectedUrl!))) {
-      return { passed: false, failure: `The answer did not cite ${test.expectedUrl}` };
-    }
+  if (test.expectedUrl && !shownPages(result, result.slackText).has(pageOf(test.expectedUrl))) {
+    return { passed: false, failure: `The answer did not cite ${test.expectedUrl}` };
   }
   return { passed: true, failure: null };
 }
@@ -395,9 +404,14 @@ export type CaseRun = {
   result: PipelineResult;
   /** What the agent would post, or null (also for an error). */
   slackText: string | null;
+  /** The pages the answer cites or links. */
+  shownPages: string[];
   passed: boolean;
   failure: string | null;
-  /** With an expected URL: whether the search found that page, and whether the answer cited it. */
+  /**
+   * With an expected URL: whether that page was among the passages the model
+   * got (null when no search ran), and whether the answer cited or linked it.
+   */
   expectedPageFound: boolean | null;
   expectedPageCited: boolean | null;
 };
@@ -419,22 +433,23 @@ export async function runCase(
     thread: test.headline ? [{ role: "person", text: test.headline }] : [],
     images: [],
     mentioned: test.mentioned ?? false,
-    ...(test.headline ? { inThread: true, underHeadline: true } : {}),
+    // As in Slack: a mention under a headline is a message of its own.
+    ...(test.headline ? { inThread: true, underHeadline: !test.mentioned } : {}),
   });
   // Tests keep errors without text, unlike the test console.
   const slackText = replyFor(result, runtime, null)?.text ?? null;
   const expectedUrl = test.expectedUrl ?? null;
   const verdict = judge({ expectation: test.expectation, expectedUrl }, { ...result, slackText });
-  const onPage = (source: { url: string | null }) =>
-    source.url !== null && expectedUrl !== null && samePage(source.url, expectedUrl);
   return {
     result,
     slackText,
+    shownPages: [...shownPages(result, slackText)],
     ...verdict,
-    expectedPageFound: expectedUrl ? result.sources.some(onPage) : null,
-    expectedPageCited: expectedUrl
-      ? result.sources.some((source) => result.citedRefs.includes(source.ref) && onPage(source))
-      : null,
+    expectedPageFound:
+      expectedUrl && result.sourcesFound !== null
+        ? result.sources.some((source) => source.url !== null && samePage(source.url, expectedUrl))
+        : null,
+    expectedPageCited: expectedUrl ? shownPages(result, slackText).has(pageOf(expectedUrl)) : null,
   };
 }
 

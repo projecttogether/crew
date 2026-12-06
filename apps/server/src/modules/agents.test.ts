@@ -55,6 +55,22 @@ describe("judge", () => {
       passed: true,
       failure: null,
     });
+    // A link in the answer's text shows the page too, cited or not.
+    expect(
+      judge(answer, {
+        ...run("answered", "See <https://it.example.org/zoom#accounts|Zoom accounts>."),
+        sources: [
+          {
+            ref: "S1",
+            knowledgeSourceName: "KB",
+            title: "Zoom",
+            url: "https://it.example.org/zoom",
+            section: null,
+            text: "x",
+          },
+        ],
+      }),
+    ).toEqual({ passed: true, failure: null });
     expect(judge(answer, cited("https://it.example.org/zoom-rooms"))).toEqual({
       passed: false,
       failure: "The answer did not cite https://it.example.org/zoom",

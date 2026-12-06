@@ -23,7 +23,7 @@ type TestRow = {
   searchQueries: string[];
   /** Passages the search found; null when no search ran. */
   sourcesFound: number | null;
-  /** The pages of the found passages and of the cited ones, each once. */
+  /** The pages of the passages the model got, and those the answer cites or links, each once. */
   foundPages: string[];
   citedPages: string[];
   expectedPageFound: boolean | null;
@@ -53,9 +53,7 @@ function rowOf(
     searchQueries: result.searchQueries,
     sourcesFound: result.sourcesFound,
     foundPages: unique(result.sources.map((source) => source.url)),
-    citedPages: unique(
-      result.sources.filter((source) => result.citedRefs.includes(source.ref)).map((source) => source.url),
-    ),
+    citedPages: run.shownPages,
     expectedPageFound: run.expectedPageFound,
     expectedPageCited: run.expectedPageCited,
     answer: run.slackText,
@@ -116,12 +114,14 @@ function summary(rows: TestRow[]): string {
   lines.push(
     `Outcomes: ${outcomes.map((outcome) => `${outcome} ${rows.filter((row) => row.outcome === outcome).length}`).join(" · ")}`,
   );
-  const withPage = rows.filter((row) => row.expectedPageFound !== null);
-  if (withPage.length > 0) {
-    const found = withPage.filter((row) => row.expectedPageFound).length;
-    const cited = withPage.filter((row) => row.expectedPageCited).length;
+  const withUrl = rows.filter((row) => row.expectedPageCited !== null);
+  if (withUrl.length > 0) {
+    const searched = withUrl.filter((row) => row.expectedPageFound !== null);
+    const found = searched.filter((row) => row.expectedPageFound).length;
+    const cited = withUrl.filter((row) => row.expectedPageCited).length;
+    const unsearched = withUrl.length - searched.length;
     lines.push(
-      `Expected page (${withPage.length} tests): found by the search ${found} (${percent(found, withPage.length)}), cited ${cited} (${percent(cited, withPage.length)})`,
+      `Expected page (${withUrl.length} tests): found in ${found} of ${searched.length} searches (${percent(found, searched.length)}), cited ${cited} (${percent(cited, withUrl.length)})${unsearched > 0 ? `; no search in ${unsearched}` : ""}`,
     );
   }
   const input = rows.reduce((sum, row) => sum + row.inputTokens, 0);

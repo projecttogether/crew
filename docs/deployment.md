@@ -306,9 +306,11 @@ docker compose run --rm -T migrate cli tests run --agent <id> --stdin < tests.js
 Four tests run at a time with the agent's models, so they cost tokens as
 answers in Slack do. Progress goes to stderr. The output lists the failed
 tests, then the counts: passed per expectation, the outcomes, and, for tests
-with an expected URL, how often the search found that page and how often the
-answer cited it. Not found points to the search or the pages; found but not
-cited points to the answer. `--json` prints every test with its outcome,
+with an expected URL, how often that page was among the passages the model
+got (of the tests where a search ran) and how often the answer cited or linked
+it. Not found points to the search or the pages; found but not cited points to
+the answer. A question under a headline that also mentions the bot runs as a
+message of its own, as in Slack. `--json` prints every test with its outcome,
 reason, search queries, found and cited pages, answer, time and tokens.
 Failed tests are not an error: the exit code is 0.
 

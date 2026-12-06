@@ -116,7 +116,7 @@ escalation message or nothing).
 Run them after every change to the instructions or the knowledge.
 
 A larger test set, such as one a model wrote from the knowledge pages, runs
-on the server without being saved: `cli tests run --stdin`
+on the server without being saved: `cli tests run --agent <id> --stdin`
 ([deployment](deployment.md#tests-from-the-command-line)). It counts how often
 the search found the expected page and how often the answer cited it. Run it
 before and after a change to the search or the instructions, and then about

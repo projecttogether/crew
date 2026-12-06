@@ -616,8 +616,13 @@ describe("cli tests run", () => {
         const text = JSON.stringify(request.messages);
         requests.push(text);
         if (request.schemaName === "triage") {
+          const thanks = text.includes("Thanks");
           return {
-            text: JSON.stringify({ respond: true, reason: "A question", searchQueries: ["printer"] }),
+            text: JSON.stringify({
+              respond: !thanks,
+              reason: thanks ? "Only thanks" : "A question",
+              searchQueries: thanks ? [] : ["printer"],
+            }),
             inputTokens: 10,
             outputTokens: 2,
             refused: false,
@@ -681,12 +686,16 @@ describe("cli tests run", () => {
         expectation: "answer",
         expectedUrl: "https://it.example.org/vpn",
         headline: "Printer question",
-        mentioned: true,
+      }),
+      JSON.stringify({
+        question: "Thanks, the printer works",
+        expectation: "answer",
+        expectedUrl: "https://it.example.org/printers",
       }),
     ].join("\n");
     const run = await cli(["tests", "run", "--agent", agent.id, "--stdin", "--json"], stdin);
     expect(run.code).toBe(0);
-    expect(run.stderr).toContain("3/3 ");
+    expect(run.stderr).toContain("4/4 ");
     expect(run.json()).toMatchObject([
       {
         line: 1,
@@ -695,7 +704,7 @@ describe("cli tests run", () => {
         outcome: "answered",
         sourcesFound: 1,
         foundPages: ["https://it.example.org/printers#floor"],
-        citedPages: ["https://it.example.org/printers#floor"],
+        citedPages: ["https://it.example.org/printers"],
         expectedPageFound: true,
         expectedPageCited: true,
         inputTokens: 30,
@@ -708,6 +717,8 @@ describe("cli tests run", () => {
         expectedPageFound: false,
         expectedPageCited: false,
       },
+      // No search ran: not counted as a search that missed the page.
+      { line: 5, passed: false, outcome: "silent", sourcesFound: null, expectedPageFound: null },
     ]);
     // The reply under a headline reaches the model with the headline before it.
     expect(
@@ -717,10 +728,10 @@ describe("cli tests run", () => {
 
     const summary = await cli(["tests", "run", "--agent", agent.id, "--stdin"], stdin);
     expect(summary.stdout).toContain("FAILED line 4 (answer): It prints nothing\n");
-    expect(summary.stdout).toContain("3 tests: 2 passed, 1 failed (67 % passed)\n");
-    expect(summary.stdout).toContain("By expectation: answer 1/2 · handoff 1/1\n");
+    expect(summary.stdout).toContain("4 tests: 2 passed, 2 failed (50 % passed)\n");
+    expect(summary.stdout).toContain("By expectation: answer 1/3 · handoff 1/1\n");
     expect(summary.stdout).toContain(
-      "Expected page (2 tests): found by the search 1 (50 %), cited 1 (50 %)\n",
+      "Expected page (3 tests): found in 1 of 2 searches (50 %), cited 1 (33 %); no search in 1\n",
     );
   });
 

@@ -75,7 +75,7 @@ export function pageOf(url: string): string {
 }
 
 /** The pages a rendered answer links to (`<url|label>`). */
-function linkedPages(mrkdwn: string): Set<string> {
+export function linkedPages(mrkdwn: string): Set<string> {
   const unescape = (url: string) => url.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
   return new Set(
     [...mrkdwn.matchAll(/<(https?:\/\/[^|>\s]+)(?:\|[^>]*)?>/gi)].map((match) => pageOf(unescape(match[1]!))),
