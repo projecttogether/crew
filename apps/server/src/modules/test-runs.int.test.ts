@@ -1,10 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import pg from "pg";
 import { eq } from "drizzle-orm";
 import { DEFAULT_INSTRUCTIONS, type AgentInput } from "@support-agent/shared/api/agents";
 import { DEFAULT_SEARCH_API_CONFIG } from "@support-agent/shared/api/knowledge";
+import { CONFIG_CHANNEL } from "../core/config-events";
 import { getDb } from "../db/client";
 import { auditLog, testRuns } from "../db/schema";
 import { createUser, request, resetDatabase } from "../test/helpers";
+import { TEST_DATABASE_URL } from "../test/env";
 import { setLlmClientFactoryForTests, type LlmClient } from "../llm";
 import { runDueTests } from "../bot/scheduled-tests";
 import { settledTestRuns, startTestRun } from "./test-runs";
@@ -318,11 +321,23 @@ describe("test runs", () => {
   it("sets how often the bot runs the tests", async () => {
     const { admin, id } = await setup();
     const editor = await createUser("editor");
-    const saved = await request("PUT", `/api/v1/agents/${id}/test-schedule`, {
-      userId: editor.id,
-      body: { schedule: "monthly" },
-    });
-    expect(saved.body).toEqual({ schedule: "monthly" });
+    const listener = new pg.Client({ connectionString: TEST_DATABASE_URL });
+    await listener.connect();
+    try {
+      const notified = new Promise<string>((resolve) =>
+        listener.once("notification", (message) => resolve(message.channel)),
+      );
+      await listener.query(`listen ${CONFIG_CHANNEL}`);
+      const saved = await request("PUT", `/api/v1/agents/${id}/test-schedule`, {
+        userId: editor.id,
+        body: { schedule: "monthly" },
+      });
+      expect(saved.body).toEqual({ schedule: "monthly" });
+      // The running bot is told, as for every setting it uses.
+      expect(await notified).toBe(CONFIG_CHANNEL);
+    } finally {
+      await listener.end();
+    }
     const list = await request("GET", `/api/v1/agents/${id}/test-runs`, { userId: admin.id });
     expect(list.body.schedule).toBe("monthly");
     const agent = await request("GET", `/api/v1/agents/${id}`, { userId: admin.id });

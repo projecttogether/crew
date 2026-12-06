@@ -13,6 +13,7 @@ import {
 import { getDb, type Db, type DbOrTx, type Tx } from "../db/client";
 import { agents, agentTests, testRuns } from "../db/schema";
 import { audit } from "../core/audit";
+import { notifyConfigChanged } from "../core/config-events";
 import type { Actor } from "../auth/principal";
 import type { AppEnv } from "../http/env";
 import { AppError, conflict, notFound } from "../http/errors";
@@ -327,6 +328,7 @@ export async function setTestSchedule(
       entityId: agentId,
       summary: `Set the automatic test runs of agent "${row.name}" to ${schedule}`,
     });
+    await notifyConfigChanged(tx);
   });
   return schedule;
 }
