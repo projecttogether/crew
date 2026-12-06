@@ -164,8 +164,34 @@ describe("test runs", () => {
       testId: printerTestId,
       failure: "The agent found no answer",
     });
+    // A failed run between them and another agent's run don't count as the run before.
+    const between = new Date((Date.parse(first.startedAt) + Date.parse(second.startedAt)) / 2);
+    const other = await request("POST", "/api/v1/agents", { userId: admin.id, body: agentInput() });
+    await getDb()
+      .insert(testRuns)
+      .values([
+        { agentId: id, trigger: "manual", status: "failed", total: 2, passed: 1, startedAt: between },
+        {
+          agentId: other.body.id,
+          trigger: "manual",
+          status: "done",
+          total: 9,
+          passed: 9,
+          startedAt: between,
+        },
+      ]);
     const list = await request("GET", `/api/v1/agents/${id}/test-runs`, { userId: admin.id });
-    expect(list.body.items.map((item: { id: string }) => item.id)).toEqual([second.id, first.id]);
+    expect(
+      list.body.items.map((item: { status: string; passed: number; previousPassed: number | null }) => [
+        item.status,
+        item.passed,
+        item.previousPassed,
+      ]),
+    ).toEqual([
+      ["done", 0, 2],
+      ["failed", 1, 2],
+      ["done", 2, null],
+    ]);
   });
 
   it("runs one run per agent at a time and refuses without a model", async () => {

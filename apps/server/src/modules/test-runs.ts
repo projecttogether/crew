@@ -171,24 +171,28 @@ export async function startTestRun(
         const row = rows[index]!;
         try {
           const run = await runCase(runtime, caseOf(row));
-          // Increments: the four tests finish in any order.
-          const [counted] = await db
-            .update(testRuns)
-            .set({
-              done: sql`${testRuns.done} + 1`,
-              passed: sql`${testRuns.passed} + ${run.passed ? 1 : 0}`,
-              inputTokens: sql`${testRuns.inputTokens} + ${run.result.usage.inputTokens}`,
-              outputTokens: sql`${testRuns.outputTokens} + ${run.result.usage.outputTokens}`,
-              updatedAt: new Date(),
-            })
-            .where(owned)
-            .returning({ id: testRuns.id });
-          if (!counted) {
+          // Counts and the test's last result together, while the run is still
+          // running: the counts' row lock keeps it from being marked interrupted
+          // in between. Increments: the four tests finish in any order.
+          const test = await db.transaction(async (tx) => {
+            const [counted] = await tx
+              .update(testRuns)
+              .set({
+                done: sql`${testRuns.done} + 1`,
+                passed: sql`${testRuns.passed} + ${run.passed ? 1 : 0}`,
+                inputTokens: sql`${testRuns.inputTokens} + ${run.result.usage.inputTokens}`,
+                outputTokens: sql`${testRuns.outputTokens} + ${run.result.usage.outputTokens}`,
+                updatedAt: new Date(),
+              })
+              .where(owned)
+              .returning({ id: testRuns.id });
+            return counted ? saveTestResult(tx, row, run) : null;
+          });
+          if (!test) {
             stop.lost = true;
             return;
           }
           items[index] = itemOf(row, run);
-          const test = await saveTestResult(db, row, run);
           options.onRun?.(index, test, run);
         } catch (error) {
           stop.failure ??= { error };
@@ -266,9 +270,10 @@ export async function listTestRuns(db: DbOrTx, agentId: string): Promise<TestRun
   const rows = await db
     .select({
       ...summary,
+      // The outer columns by name: Drizzle leaves out their table in a select.
       previousPassed: sql<number | null>`(
         select p.passed from test_runs p
-        where p.agent_id = ${testRuns.agentId} and p.status = 'done' and p.started_at < ${testRuns.startedAt}
+        where p.agent_id = test_runs.agent_id and p.status = 'done' and p.started_at < test_runs.started_at
         order by p.started_at desc limit 1)`,
     })
     .from(testRuns)

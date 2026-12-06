@@ -6,6 +6,7 @@ import { agents, agentTests, testRuns } from "../db/schema";
 import { escapeMrkdwn } from "../agent/slack-format";
 import { AppError } from "../http/errors";
 import { logger } from "../logger";
+import { testRuntime } from "../modules/agents";
 import { loadTestRun, markInterrupted, recordFailedRun, startTestRun } from "../modules/test-runs";
 
 const DAY_MS = 24 * 60 * 60_000;
@@ -126,9 +127,22 @@ async function runIfDue(
     if (!(error instanceof AppError)) throw error;
     if (error.code === "tests_running" || error.code === "not_due") return;
     // What the agent lacks (no model, for example) is stored as a failed run,
-    // so the schedule waits for the next due time instead of trying every hour.
+    // so the schedule waits for the next due time instead of trying every hour;
+    // unless it was fixed meanwhile, which the next check then runs.
     logger.warn({ err: error, agentId: agent.id }, "scheduled test run could not start");
-    const failed = await recordFailedRun(db, agent.id, "schedule", saved.value, error, claim);
+    const stillFails = async (tx: Tx) =>
+      testRuntime(tx, agent.id).then(
+        () => false,
+        () => true,
+      );
+    const failed = await recordFailedRun(
+      db,
+      agent.id,
+      "schedule",
+      saved.value,
+      error,
+      async (tx) => (await claim(tx)) && (await stillFails(tx)),
+    );
     if (!failed) return;
     run = failed;
   }
