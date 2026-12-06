@@ -25,14 +25,14 @@ npm workspaces, Node.js 26, strict TypeScript.
   (`api/*.ts`), roles, error report redaction. Both apps use them.
 
 One Docker image runs every process: `APP_ROLE` = `all | web | bot | migrate`;
-its command `cli …` runs the operator command (`cli settings`).
+its command `cli …` runs the operator command (`cli settings`, `cli tests`).
 
 ## Layout
 
 ```
 apps/server/src/
   main.ts          entry; APP_ROLE selects the processes
-  cli.ts           entry of the operator command; cli/ has one module per setting name
+  cli.ts           entry of the operator command; cli/ has one module per setting name, and tests.ts
   config.ts        every environment variable (zod); read only via config()
   db/schema/       Drizzle schema (auth.ts, app.ts); db/client.ts, db/migrate.ts
   auth/            Better Auth, session → principal, ADMIN_EMAILS

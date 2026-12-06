@@ -9,6 +9,7 @@ import { knowledgeSources } from "./knowledge-sources";
 import { providers } from "./providers";
 import { settingsCommand, type Setting } from "./settings";
 import { slack } from "./slack";
+import { testsCommand } from "./tests";
 
 /** The settings of the admin interface, in the order of its setup steps. */
 export const SETTINGS: Setting[] = [providers, knowledgeSources, slack, agents, app];
@@ -30,6 +31,10 @@ Commands:
                                               a list without --id gets a new entry
   cli settings remove <name> --id <id>        delete an entry of a list
   cli settings test <name> [--id <id>]        what the page's test button does
+  cli tests run --agent <id> [--json]         run the agent's saved tests, as the page's
+                                              "Run all" does, and save the results
+  cli tests run --agent <id> --stdin [--json] run tests from stdin, one JSON object per
+                                              line, without saving them
   cli help                                    this text
 
 Options of some settings:
@@ -42,6 +47,11 @@ Options of some settings:
 
 Settings (lists: providers, knowledge-sources, agents):
 ${SETTINGS.map((setting) => `  ${setting.name.padEnd(width)}  ${setting.label}`).join("\n")}
+
+A test on stdin: {"question": "…", "expectation": "answer", "expectedUrl": "https://…"}
+(expectation: answer, silent, headline or handoff; optional: "headline", the topic
+the question replies to, and "mentioned": true). Progress goes to stderr; failed
+tests are not an error.
 
 Secrets go only on stdin, never in an argument; output shows hints only.
 Exit codes: 0 done, 1 refused (the page's message on stderr), 2 wrong command
@@ -98,6 +108,8 @@ export async function runCli(args: string[], io: CliIo): Promise<number> {
         return 0;
       case "settings":
         return await settingsCommand(rest, io, SETTINGS);
+      case "tests":
+        return await testsCommand(rest, io);
       case undefined:
         io.err(help());
         return 2;

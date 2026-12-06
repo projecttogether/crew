@@ -13,6 +13,8 @@ import {
   type Outcome,
   type PreviewResult,
   type ReplyMode,
+  type TestCase,
+  type TestRunResult,
 } from "@support-agent/shared/api/agents";
 import { getDb, type DbOrTx, type Tx } from "../db/client";
 import {
@@ -357,6 +359,16 @@ export function judge(
     };
     return { passed: false, failure: failures[result.outcome] ?? "The agent posted its no-answer message" };
   }
+  if (test.expectation === "handoff") {
+    if (result.outcome === "no_answer" || result.outcome === "silent") return { passed: true, failure: null };
+    return {
+      passed: false,
+      failure:
+        result.outcome === "answered"
+          ? "The agent answered"
+          : "The agent took the message for a headline and waits for the request",
+    };
+  }
   if (test.expectation === "headline") {
     if (result.outcome === "headline") return { passed: true, failure: null };
     return {
@@ -378,34 +390,95 @@ export function judge(
   return { passed: true, failure: null };
 }
 
+/** One run of a test: what the agent did, the verdict, and where the expected page was. */
+export type CaseRun = {
+  result: PipelineResult;
+  /** What the agent would post, or null (also for an error). */
+  slackText: string | null;
+  passed: boolean;
+  failure: string | null;
+  /** With an expected URL: whether the search found that page, and whether the answer cited it. */
+  expectedPageFound: boolean | null;
+  expectedPageCited: boolean | null;
+};
+
+/**
+ * Runs a test as the bot would see its message: on its own, or as the
+ * poster's reply under their headline.
+ */
+export async function runCase(
+  runtime: AgentRuntime,
+  test: Pick<TestCase, "question" | "expectation" | "headline"> & {
+    expectedUrl?: string | null;
+    mentioned?: boolean;
+  },
+): Promise<CaseRun> {
+  const result = await runPipeline({
+    agent: runtime,
+    question: test.question,
+    thread: test.headline ? [{ role: "person", text: test.headline }] : [],
+    images: [],
+    mentioned: test.mentioned ?? false,
+    ...(test.headline ? { inThread: true, underHeadline: true } : {}),
+  });
+  // Tests keep errors without text, unlike the test console.
+  const slackText = replyFor(result, runtime, null)?.text ?? null;
+  const expectedUrl = test.expectedUrl ?? null;
+  const verdict = judge({ expectation: test.expectation, expectedUrl }, { ...result, slackText });
+  const onPage = (source: { url: string | null }) =>
+    source.url !== null && expectedUrl !== null && samePage(source.url, expectedUrl);
+  return {
+    result,
+    slackText,
+    ...verdict,
+    expectedPageFound: expectedUrl ? result.sources.some(onPage) : null,
+    expectedPageCited: expectedUrl
+      ? result.sources.some((source) => result.citedRefs.includes(source.ref) && onPage(source))
+      : null,
+  };
+}
+
+/** `run` for each item, `limit` at a time; the results keep the items' order. */
+export async function inParallel<T, R>(
+  items: T[],
+  limit: number,
+  run: (item: T) => Promise<R>,
+): Promise<R[]> {
+  const results: R[] = new Array(items.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const index = next++;
+      results[index] = await run(items[index]!);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return results;
+}
+
 async function runTest(
   db: DbOrTx,
   runtime: AgentRuntime,
   row: typeof agentTests.$inferSelect,
-): Promise<AgentTest> {
-  const result = await runPipeline({
-    agent: runtime,
+): Promise<{ test: AgentTest; run: CaseRun }> {
+  const run = await runCase(runtime, {
     question: row.question,
-    thread: [],
-    images: [],
-    mentioned: false,
+    expectation: row.expectation as TestCase["expectation"],
+    expectedUrl: row.expectedUrl,
   });
-  // Saved tests keep errors without text, unlike the test console.
-  const slackText = replyFor(result, runtime, null)?.text ?? null;
-  const verdict = judge(row, { ...result, slackText });
   const [updated] = await db
     .update(agentTests)
     .set({
       lastRunAt: new Date(),
-      lastPassed: verdict.passed,
-      lastOutcome: result.outcome,
-      lastAnswer: slackText,
-      lastFailure: verdict.failure,
+      lastPassed: run.passed,
+      lastOutcome: run.result.outcome,
+      lastAnswer: run.slackText,
+      lastFailure: run.failure,
       updatedAt: new Date(),
     })
     .where(eq(agentTests.id, row.id))
     .returning();
-  return toTest(updated!);
+  return { test: toTest(updated!), run };
 }
 
 async function loadTest(db: DbOrTx, agentId: string, testId: string) {
@@ -538,32 +611,47 @@ router.post("/agents/:id/tests/:testId/run", async (c) => {
   const row = await loadTest(db, id, testId);
   const runtime = await runtimeFor(db, id, undefined);
   requireModel(runtime);
-  return c.json(await runTest(db, runtime, row));
+  return c.json((await runTest(db, runtime, row)).test);
 });
 
-/** Runs every saved test, four at a time. */
-router.post("/agents/:id/tests/run", async (c) => {
-  requireUser(c);
-  const id = idParam(c);
-  const db = getDb();
+/** The saved agent, ready to run tests. */
+export async function testRuntime(db: DbOrTx, id: string): Promise<AgentRuntime> {
   const runtime = await runtimeFor(db, id, undefined);
   requireModel(runtime);
+  return runtime;
+}
+
+/** Runs every saved test of an agent, four at a time, and saves the results. */
+export async function runSavedTests(
+  db: DbOrTx,
+  id: string,
+  progress: {
+    /** Called before the first test, with their number. */
+    onStart?: (count: number) => void;
+    /** Called after each test, with its run. */
+    onRun?: (test: AgentTest, run: CaseRun) => void;
+  } = {},
+): Promise<TestRunResult> {
+  const runtime = await testRuntime(db, id);
   const rows = await db
     .select()
     .from(agentTests)
     .where(eq(agentTests.agentId, id))
     .orderBy(asc(agentTests.createdAt));
-  const results: AgentTest[] = new Array(rows.length);
-  let next = 0;
-  const worker = async () => {
-    while (next < rows.length) {
-      const index = next++;
-      results[index] = await runTest(db, runtime, rows[index]!);
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(4, rows.length) }, worker));
+  progress.onStart?.(rows.length);
+  const results = await inParallel(rows, 4, async (row) => {
+    const { test, run } = await runTest(db, runtime, row);
+    progress.onRun?.(test, run);
+    return test;
+  });
   const passed = results.filter((test) => test.lastPassed).length;
-  return c.json({ passed, failed: results.length - passed, tests: results });
+  return { passed, failed: results.length - passed, tests: results };
+}
+
+/** Runs every saved test, four at a time. */
+router.post("/agents/:id/tests/run", async (c) => {
+  requireUser(c);
+  return c.json(await runSavedTests(getDb(), idParam(c)));
 });
 
 export default router;

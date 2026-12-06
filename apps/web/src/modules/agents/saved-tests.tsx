@@ -251,9 +251,11 @@ function TestRow(props: {
           ? t("expectSilent")
           : test.expectation === "headline"
             ? t("expectHeadline")
-            : test.expectedUrl
-              ? t("expectAnswerUrl", { url: test.expectedUrl })
-              : t("expectAnswer")}
+            : test.expectation === "handoff"
+              ? t("expectHandoff")
+              : test.expectedUrl
+                ? t("expectAnswerUrl", { url: test.expectedUrl })
+                : t("expectAnswer")}
       </p>
       <div className="flex flex-wrap items-center gap-2">
         <ResultBadge test={test} />

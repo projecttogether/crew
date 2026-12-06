@@ -109,9 +109,18 @@ cited, and the message it would post. The console uses the form's current
 values, so you can test changes before saving them.
 
 Save good questions as **tests**: "should answer" (optionally citing a
-given page; a link to a section of it counts too), "should stay silent" (thanks, chatter, requests for people), or
-"should wait for the request" (headlines).
+given page; a link to a section of it counts too), "should stay silent" (thanks, chatter, requests for people),
+"should wait for the request" (headlines), or "should leave it to a person"
+(the pages don't cover it, or only a person can do it: the agent posts its
+escalation message or nothing).
 Run them after every change to the instructions or the knowledge.
+
+A larger test set, such as one a model wrote from the knowledge pages, runs
+on the server without being saved: `cli tests run --stdin`
+([deployment](deployment.md#tests-from-the-command-line)). It counts how often
+the search found the expected page and how often the answer cited it. Run it
+before and after a change to the search or the instructions, and then about
+once a month.
 
 ## Conversation log
 
