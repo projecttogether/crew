@@ -33,6 +33,8 @@ export function testFromResult(question: string, result: PreviewResult): AgentTe
     question,
     expectation: result.outcome === "silent" || result.outcome === "headline" ? result.outcome : "answer",
     expectedUrl: result.outcome === "answered" ? (cited?.url ?? null) : null,
+    headline: null,
+    mentioned: false,
   };
 }
 

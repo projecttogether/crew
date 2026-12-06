@@ -24,6 +24,7 @@ import {
 } from "./handler";
 import { webSlackPort, type SlackPort } from "./slack-port";
 import { runMaintenance } from "./maintenance";
+import { runDueTests } from "./scheduled-tests";
 
 const HEARTBEAT_MS = 30_000;
 const ALERT_INTERVAL_MS = 15 * 60_000;
@@ -72,6 +73,8 @@ export class Bot {
   /** The database's time when this process started: what it takes on is recorded later. */
   private takesOnFrom = new Date();
   private stopping = false;
+  /** Whether this process is running scheduled tests. */
+  private testing = false;
 
   async start() {
     // Exchanges get the database's time; a clock that differs here must not
@@ -95,6 +98,8 @@ export class Bot {
       ),
     );
     void runMaintenance(getDb()).catch((error: unknown) => logger.warn({ err: error }, "maintenance failed"));
+    this.timers.push(setInterval(() => this.runDueTests(), 60 * 60_000));
+    this.runDueTests();
     await this.heartbeat();
     logger.info({ instanceId: this.instanceId }, "bot started");
   }
@@ -292,6 +297,22 @@ export class Bot {
           this.drain();
         });
     }
+  }
+
+  /** Runs the saved tests whose schedule is due, one run at a time, in the background. */
+  private runDueTests() {
+    if (this.testing || this.stopping) return;
+    this.testing = true;
+    void runDueTests(getDb(), (text) => this.notify(text))
+      .catch((error: unknown) => logger.warn({ err: error }, "scheduled tests failed"))
+      .finally(() => (this.testing = false));
+  }
+
+  /** Posts a message to the alert channel, if there is one. */
+  private async notify(text: string) {
+    const target = this.store.current.slack?.alertChannelId;
+    if (!target || !this.port) return;
+    await this.port.postMessage({ channel: target, threadTs: null, text, username: null, iconUrl: null });
   }
 
   /** Posts an error to the alert channel, at most every 15 minutes per agent and error. */

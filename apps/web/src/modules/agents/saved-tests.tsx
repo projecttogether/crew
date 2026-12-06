@@ -1,17 +1,21 @@
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { Controller, useForm, useWatch } from "react-hook-form";
 import { CircleCheck, CircleX, MoreHorizontal, Pencil, Play, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import {
   agentTestInputSchema,
   TEST_EXPECTATIONS,
+  TEST_SCHEDULES,
   type AgentTest,
   type AgentTestInput,
+  type TestSchedule,
 } from "@support-agent/shared/api/agents";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
   DialogContent,
@@ -37,6 +41,7 @@ import {
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -48,15 +53,24 @@ import { errorMessage } from "@/lib/api";
 import { useFormatter } from "@/lib/format";
 import { applyServerErrors, useSchemaResolver } from "@/lib/validation";
 import {
+  agentKeys,
   useAgentTests,
   useDeleteAgentTest,
   useRunAgentTest,
-  useRunAgentTests,
   useSaveAgentTest,
+  useSetTestSchedule,
+  useStartTestRun,
+  useTestRuns,
 } from "./api";
 import { messages } from "./messages";
 
-type TestFormValues = { question: string; expectation: AgentTest["expectation"]; expectedUrl: string };
+type TestFormValues = {
+  question: string;
+  expectation: AgentTest["expectation"];
+  expectedUrl: string;
+  headline: string;
+  mentioned: boolean;
+};
 
 /** Adds or edits a saved test: a question and the expected behavior. */
 export function TestDialog(props: {
@@ -78,6 +92,8 @@ export function TestDialog(props: {
       question: source?.question ?? "",
       expectation: source?.expectation ?? "answer",
       expectedUrl: source?.expectedUrl ?? "",
+      headline: source?.headline ?? "",
+      mentioned: source?.mentioned ?? false,
     },
   });
   const expectation = useWatch({ control: form.control, name: "expectation" });
@@ -117,6 +133,38 @@ export function TestDialog(props: {
             />
             <FieldError errors={[errors.question]} />
           </Field>
+          <Field data-invalid={errors.headline ? true : undefined}>
+            <FieldLabel htmlFor={`${id}-headline`}>
+              {t("testHeadline")}{" "}
+              <span className="text-muted-foreground font-normal">({tc("optional")})</span>
+            </FieldLabel>
+            <Textarea
+              id={`${id}-headline`}
+              rows={2}
+              maxLength={4000}
+              aria-invalid={errors.headline ? true : undefined}
+              aria-describedby={`${id}-headline-hint`}
+              {...form.register("headline")}
+            />
+            <FieldDescription id={`${id}-headline-hint`}>{t("testHeadlineHint")}</FieldDescription>
+            <FieldError errors={[errors.headline]} />
+          </Field>
+          <Controller
+            control={form.control}
+            name="mentioned"
+            render={({ field }) => (
+              <Field orientation="horizontal">
+                <Checkbox
+                  id={`${id}-mentioned`}
+                  checked={field.value}
+                  onCheckedChange={(checked) => field.onChange(checked === true)}
+                />
+                <FieldLabel htmlFor={`${id}-mentioned`} className="font-normal">
+                  {t("testMentioned")}
+                </FieldLabel>
+              </Field>
+            )}
+          />
           <Controller
             control={form.control}
             name="expectation"
@@ -216,6 +264,11 @@ function TestRow(props: {
 
   return (
     <li className="grid gap-2 rounded-md border p-3">
+      {test.headline ? (
+        <p className="text-muted-foreground text-xs break-words">
+          {t("underHeadline", { headline: test.headline })}
+        </p>
+      ) : null}
       <div className="flex items-start gap-2">
         <p className="min-w-0 flex-1 text-sm font-medium break-words whitespace-pre-wrap">{test.question}</p>
         <Button
@@ -277,7 +330,42 @@ function TestRow(props: {
   );
 }
 
-/** The agent's saved tests, run all at once against the saved agent. */
+/** How often the bot runs the saved tests by itself; saved at once. */
+function ScheduleSelect(props: { agentId: string; schedule: TestSchedule | undefined }) {
+  const t = useT(messages);
+  const id = useId();
+  const save = useSetTestSchedule(props.agentId);
+  return (
+    <Field orientation="horizontal" className="w-auto items-center">
+      <FieldLabel htmlFor={id} className="font-normal whitespace-nowrap">
+        {t("schedule")}
+      </FieldLabel>
+      <Select
+        value={props.schedule}
+        disabled={props.schedule === undefined || save.isPending}
+        onValueChange={(value) =>
+          save.mutate(value as TestSchedule, {
+            onSuccess: () => toast.success(t("scheduleSaved")),
+            onError: (error) => toast.error(errorMessage(error)),
+          })
+        }
+      >
+        <SelectTrigger id={id} size="sm" className="w-40">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {TEST_SCHEDULES.map((value) => (
+            <SelectItem key={value} value={value}>
+              {t(`schedule_${value}`)}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </Field>
+  );
+}
+
+/** The agent's saved tests, run all at once against the saved agent, in the background. */
 export function SavedTests(props: {
   agentId: string;
   dirty: boolean;
@@ -286,17 +374,37 @@ export function SavedTests(props: {
 }) {
   const t = useT(messages);
   const tc = useT(common);
+  const client = useQueryClient();
   const tests = useAgentTests(props.agentId);
-  const run = useRunAgentTests(props.agentId);
+  const runs = useTestRuns(props.agentId);
+  const start = useStartTestRun(props.agentId);
   const remove = useDeleteAgentTest(props.agentId);
   const [deleting, setDeleting] = useState<AgentTest | null>(null);
+  const latest = runs.data?.items[0];
+  const running = latest?.status === "running";
+
+  // When a run that was going finishes: show the tests' new results and the outcome.
+  const watched = useRef<string | null>(null);
+  useEffect(() => {
+    if (!latest) return;
+    if (latest.status === "running") {
+      watched.current = latest.id;
+      return;
+    }
+    if (watched.current !== latest.id) return;
+    watched.current = null;
+    void client.invalidateQueries({ queryKey: agentKeys.tests(props.agentId) });
+    if (latest.status !== "done") toast.error(latest.error ?? t("runInterrupted"));
+    else {
+      const text = t("runResult", { passed: latest.passed, failed: latest.total - latest.passed });
+      if (latest.passed < latest.total) toast.warning(text);
+      else toast.success(text);
+    }
+  }, [latest, client, props.agentId, t]);
 
   const runAll = async () => {
     try {
-      const result = await run.mutateAsync();
-      const text = t("runResult", { passed: result.passed, failed: result.failed });
-      if (result.failed > 0) toast.warning(text);
-      else toast.success(text);
+      await start.mutateAsync();
     } catch (error) {
       toast.error(errorMessage(error));
     }
@@ -317,15 +425,19 @@ export function SavedTests(props: {
           <Button
             type="button"
             size="sm"
-            disabled={run.isPending || !tests.data?.length}
+            disabled={start.isPending || running || !tests.data?.length}
             onClick={() => void runAll()}
           >
-            {run.isPending ? <Spinner /> : <Play />}
-            {run.isPending ? t("running") : t("runAll")}
+            {start.isPending || running ? <Spinner /> : <Play />}
+            {running ? t("runningCount", { done: latest.done, total: latest.total }) : t("runAll")}
           </Button>
         </CardAction>
       </CardHeader>
       <CardContent className="grid gap-3">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <ScheduleSelect agentId={props.agentId} schedule={runs.data?.schedule} />
+          <p className="text-muted-foreground text-sm">{t("scheduleHint")}</p>
+        </div>
         {props.dirty ? (
           <Alert>
             <AlertDescription>{t("savedTestsDirty")}</AlertDescription>
@@ -344,7 +456,7 @@ export function SavedTests(props: {
                 key={test.id}
                 agentId={props.agentId}
                 test={test}
-                busy={run.isPending}
+                busy={running}
                 onEdit={() => props.onEdit(test)}
                 onDelete={() => setDeleting(test)}
               />

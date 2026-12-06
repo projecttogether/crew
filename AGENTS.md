@@ -43,7 +43,7 @@ apps/server/src/
   knowledge/       search API connector (templates, auth, response mapping)
   agent/           pipeline (triage → search → answer), reply, prompts, Slack formatting, runtime loading
   bot/             Socket Mode process (stop, resuming after a restart), message handler, Slack port,
-                   config store, maintenance
+                   config store, maintenance, scheduled test runs
   slack/           Web API helpers, app manifest
 apps/web/src/      admin app; components/ui/ the components and the frame, modules/<area> the pages
 packages/shared/src/api/  request and response schemas

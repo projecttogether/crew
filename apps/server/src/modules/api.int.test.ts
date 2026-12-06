@@ -7,6 +7,7 @@ import { auditLog, providers } from "../db/schema";
 import { createUser, request, resetDatabase } from "../test/helpers";
 import { setLlmClientFactoryForTests } from "../llm";
 import { ensureEnvironmentAdmins } from "../auth/bootstrap";
+import { settledTestRuns } from "./test-runs";
 
 // Sign-in is the OIDC provider's job; these tests act as a person from the database.
 vi.mock("../auth/resolve", async () => {
@@ -255,12 +256,42 @@ describe("agents", () => {
         userId: admin.id,
         body: { question: "Thanks!", expectation: "silent", expectedUrl: null },
       });
-      const run = await request("POST", `/api/v1/agents/${agent.body.id}/tests/run`, {
+      // "Run all" runs in the background; the page follows the run's counts.
+      const started = await request("POST", `/api/v1/agents/${agent.body.id}/test-runs`, {
         userId: admin.id,
         body: {},
       });
-      expect(run.body).toMatchObject({ passed: 1, failed: 1 });
-      expect(run.body.tests[1]).toMatchObject({ lastPassed: false, lastFailure: "The agent answered" });
+      expect(started.status).toBe(202);
+      expect(started.body).toMatchObject({ status: "running", trigger: "manual", total: 2, done: 0 });
+      await settledTestRuns();
+      const runs = await request("GET", `/api/v1/agents/${agent.body.id}/test-runs`, { userId: admin.id });
+      expect(runs.body).toMatchObject({
+        schedule: "off",
+        items: [
+          {
+            id: started.body.id,
+            status: "done",
+            model: "OpenAI m1",
+            done: 2,
+            passed: 1,
+            expectedTotal: 1,
+            expectedSearched: 1,
+            expectedFound: 1,
+            expectedCited: 1,
+          },
+        ],
+      });
+      const detail = await request("GET", `/api/v1/agents/${agent.body.id}/test-runs/${started.body.id}`, {
+        userId: admin.id,
+      });
+      expect(detail.body).toMatchObject({ previous: null, changes: [] });
+      expect(detail.body.results[1]).toMatchObject({
+        question: "Thanks!",
+        passed: false,
+        failure: "The agent answered",
+      });
+      const tests = await request("GET", `/api/v1/agents/${agent.body.id}/tests`, { userId: admin.id });
+      expect(tests.body.items[1]).toMatchObject({ lastPassed: false, lastFailure: "The agent answered" });
 
       const models = await request("GET", `/api/v1/providers/${provider.body.id}/models`, {
         userId: admin.id,

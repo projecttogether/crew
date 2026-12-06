@@ -7,7 +7,10 @@ import type {
   AgentUpdate,
   PreviewInput,
   PreviewResult,
-  TestRunResult,
+  TestRun,
+  TestRunDetail,
+  TestRunList,
+  TestSchedule,
 } from "@support-agent/shared/api/agents";
 import { api } from "@/lib/api";
 import { slackKeys } from "@/modules/slack/api";
@@ -19,6 +22,8 @@ export const agentKeys = {
   list: ["agents", "list"] as const,
   detail: (id: string) => ["agents", "detail", id] as const,
   tests: (id: string) => ["agents", "tests", id] as const,
+  runs: (id: string) => ["agents", "test-runs", id] as const,
+  run: (id: string, runId: string) => ["agents", "test-runs", id, runId] as const,
 };
 
 export function useAgents() {
@@ -120,13 +125,39 @@ export function useRunAgentTest(agentId: string) {
   });
 }
 
-export function useRunAgentTests(agentId: string) {
+/** The agent's test runs, newest first; checked every two seconds while one runs. */
+export function useTestRuns(agentId: string) {
+  return useQuery({
+    queryKey: agentKeys.runs(agentId),
+    queryFn: () => api.get<TestRunList>(`/agents/${agentId}/test-runs`),
+    refetchInterval: (query) => (query.state.data?.items[0]?.status === "running" ? 2000 : false),
+  });
+}
+
+/** "Run all": starts a run in the background. */
+export function useStartTestRun(agentId: string) {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: () => api.post<TestRunResult>(`/agents/${agentId}/tests/run`, {}),
-    onSuccess: (result) => {
-      client.setQueryData(agentKeys.tests(agentId), result.tests);
-      return client.invalidateQueries({ queryKey: agentKeys.tests(agentId) });
-    },
+    mutationFn: () => api.post<TestRun>(`/agents/${agentId}/test-runs`, {}),
+    onSuccess: () => client.invalidateQueries({ queryKey: agentKeys.runs(agentId) }),
+  });
+}
+
+/** A run with each test's verdict and the changes since the run before. */
+export function useTestRun(agentId: string, runId: string | null) {
+  return useQuery({
+    queryKey: agentKeys.run(agentId, runId ?? ""),
+    queryFn: () => api.get<TestRunDetail>(`/agents/${agentId}/test-runs/${runId}`),
+    enabled: runId !== null,
+    refetchInterval: (query) => (query.state.data?.status === "running" ? 2000 : false),
+  });
+}
+
+export function useSetTestSchedule(agentId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (schedule: TestSchedule) =>
+      api.put<{ schedule: TestSchedule }>(`/agents/${agentId}/test-schedule`, { schedule }),
+    onSuccess: () => client.invalidateQueries({ queryKey: agentKeys.runs(agentId) }),
   });
 }

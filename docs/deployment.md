@@ -283,10 +283,16 @@ rm anthropic-key
 ### Tests from the command line
 
 `cli tests run --agent <id>` runs the agent's saved tests, as **Run all** on
-its Test tab does, and saves the results. With `--stdin`, it runs tests from
-stdin instead, one JSON object per line, and saves nothing: a larger set,
-such as one a model wrote from the knowledge pages, run before and after a
-change to the search or the instructions.
+its Test tab does, and saves the results and the run (**Test runs** on the
+page). With `--stdin`, it runs tests from stdin instead, one JSON object per
+line, and saves nothing: a set run once, before and after a change to the
+search or the instructions.
+
+`cli tests import --agent <id>` saves the tests on stdin, in the same format,
+as the agent's saved tests; a test with the same question and headline as a
+saved one is skipped. Saved, a set such as one a model wrote from the
+knowledge pages runs with **Run all** and the schedule, and its runs are kept
+to compare.
 
 ```json
 {"question": "Where is the printer on floor 2?", "expectation": "answer", "expectedUrl": "https://it.example.org/printers"}
@@ -314,6 +320,15 @@ the answer. A question under a headline that also mentions the bot runs as a
 message of its own, as in Slack. `--json` prints every test with its outcome,
 reason, search queries, found and cited pages, answer, time and tokens.
 Failed tests are not an error: the exit code is 0.
+
+```sh
+docker compose run --rm -T migrate cli tests import --agent <id> < tests.jsonl
+docker compose run --rm -T migrate cli tests schedule --agent <id> --set monthly   # off, weekly, monthly
+docker compose run --rm -T migrate cli tests history --agent <id>
+```
+
+`cli tests schedule` without `--set` shows the setting; `cli tests history`
+lists the agent's runs, newest first (`--json` for every count).
 
 ## Sign-in
 

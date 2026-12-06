@@ -87,6 +87,8 @@ describe("testFromResult", () => {
       question: "How do I reset my password?",
       expectation: "answer",
       expectedUrl: "https://wiki.example.org/pw",
+      headline: null,
+      mentioned: false,
     });
   });
 
@@ -96,6 +98,8 @@ describe("testFromResult", () => {
         question: "Thanks!",
         expectation: outcome,
         expectedUrl: null,
+        headline: null,
+        mentioned: false,
       });
     }
   });

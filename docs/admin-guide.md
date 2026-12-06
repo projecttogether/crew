@@ -45,7 +45,8 @@ scopes enable: reading screenshots (`files:read`), a name and icon per agent
 Invite the bot to every channel an agent watches: `/invite @<app name>`.
 The bot only receives messages from channels it is a member of.
 
-Optionally choose an **alert channel**: when an agent fails (a model or a
+Optionally choose an **alert channel**: automatic test runs post their
+result there too. When an agent fails (a model or a
 knowledge source is unreachable), the bot posts there, at most once per agent
 and error every 15 minutes.
 
@@ -115,12 +116,23 @@ given page; a link to a section of it counts too), "should stay silent" (thanks,
 escalation message or nothing).
 Run them after every change to the instructions or the knowledge.
 
-A larger test set, such as one a model wrote from the knowledge pages, runs
-on the server without being saved: `cli tests run --agent <id> --stdin`
-([deployment](deployment.md#tests-from-the-command-line)). It counts how often
-the search found the expected page and how often the answer cited it. Run it
-before and after a change to the search or the instructions, and then about
-once a month.
+**Run all** runs every saved test in the background, four at a time; the
+button shows how far it got, and you can leave the page. Each run costs model
+tokens, as answers in Slack do. **Run all automatically** (every week or
+every month) lets the bot run them by itself and post the result to the alert
+channel, with the change since the run before.
+
+**Test runs** keeps every run of all saved tests (from Run all, the schedule
+or the command line): when it ran, how many tests passed, the change since the
+run before, and, for tests with an expected page, how often the search found
+that page and how often the answer cited it. Not found points to the search or
+the pages; found but not cited points to the answer. Open a run to see which
+tests newly fail or newly pass.
+
+A larger test set, such as one a model wrote from the knowledge pages, is
+saved at once with `cli tests import --agent <id>`, or runs once without being
+saved with `cli tests run --agent <id> --stdin`
+([deployment](deployment.md#tests-from-the-command-line)).
 
 ## Conversation log
 

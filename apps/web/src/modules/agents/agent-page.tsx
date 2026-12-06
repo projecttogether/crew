@@ -28,6 +28,7 @@ import { AgentSettings } from "./agent-settings";
 import { draftFromValues, toFormValues, type AgentFormValues } from "./form";
 import { messages } from "./messages";
 import { SavedTests, TestDialog } from "./saved-tests";
+import { TestRuns } from "./test-runs";
 import { TestConsole } from "./test-console";
 
 export type AgentTab = "settings" | "test";
@@ -94,6 +95,7 @@ function TestTab(props: {
         onAdd={() => setDialog({})}
         onEdit={(test) => setDialog({ test })}
       />
+      <TestRuns agentId={props.agentId} />
       {dialog ? (
         <TestDialog
           agentId={props.agentId}

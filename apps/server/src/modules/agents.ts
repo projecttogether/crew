@@ -8,13 +8,13 @@ import {
   type Agent,
   type AgentInput,
   type AgentTest,
+  type AgentTestInput,
   type AgentUpdate,
   type NoAnswerMode,
   type Outcome,
   type PreviewResult,
   type ReplyMode,
   type TestCase,
-  type TestRunResult,
 } from "@support-agent/shared/api/agents";
 import { getDb, type DbOrTx, type Tx } from "../db/client";
 import {
@@ -73,6 +73,7 @@ async function toAgents(db: DbOrTx, rows: Row[]): Promise<Agent[]> {
     displayName: row.displayName,
     iconUrl: row.iconUrl,
     readImages: row.readImages,
+    testSchedule: row.testSchedule as Agent["testSchedule"],
     channels: channels
       .filter((channel) => channel.agentId === row.id)
       .map((channel) => ({ id: channel.channelId, name: channel.channelName })),
@@ -330,6 +331,8 @@ function toTest(row: typeof agentTests.$inferSelect): AgentTest {
     question: row.question,
     expectation: row.expectation as AgentTest["expectation"],
     expectedUrl: row.expectedUrl,
+    headline: row.headline,
+    mentioned: row.mentioned,
     lastRunAt: iso(row.lastRunAt),
     lastPassed: row.lastPassed,
     lastOutcome: row.lastOutcome as Outcome | null,
@@ -471,7 +474,8 @@ export async function inParallel<T, R>(
   return results;
 }
 
-async function runTest(
+/** Runs a saved test and stores the result as its last one. */
+export async function runTest(
   db: DbOrTx,
   runtime: AgentRuntime,
   row: typeof agentTests.$inferSelect,
@@ -480,6 +484,8 @@ async function runTest(
     question: row.question,
     expectation: row.expectation as TestCase["expectation"],
     expectedUrl: row.expectedUrl,
+    headline: row.headline,
+    mentioned: row.mentioned,
   });
   const [updated] = await db
     .update(agentTests)
@@ -493,7 +499,19 @@ async function runTest(
     })
     .where(eq(agentTests.id, row.id))
     .returning();
-  return { test: toTest(updated!), run };
+  // Deleted while it ran (a run of all tests takes minutes): the run still counts it.
+  return { test: toTest(updated ?? row), run };
+}
+
+/** A saved test's columns; the URL only counts for "answer". */
+export function testColumns(input: AgentTestInput) {
+  return {
+    question: input.question,
+    expectation: input.expectation,
+    expectedUrl: input.expectation === "answer" ? input.expectedUrl : null,
+    headline: input.headline,
+    mentioned: input.mentioned,
+  };
 }
 
 async function loadTest(db: DbOrTx, agentId: string, testId: string) {
@@ -572,12 +590,7 @@ router.post("/agents/:id/tests", async (c) => {
   await loadAgent(db, id);
   const [row] = await db
     .insert(agentTests)
-    .values({
-      agentId: id,
-      question: input.question,
-      expectation: input.expectation,
-      expectedUrl: input.expectedUrl,
-    })
+    .values({ agentId: id, ...testColumns(input) })
     .returning();
   return c.json(toTest(row!), 201);
 });
@@ -592,9 +605,7 @@ router.put("/agents/:id/tests/:testId", async (c) => {
   const [row] = await db
     .update(agentTests)
     .set({
-      question: input.question,
-      expectation: input.expectation,
-      expectedUrl: input.expectedUrl,
+      ...testColumns(input),
       lastRunAt: null,
       lastPassed: null,
       lastOutcome: null,
@@ -635,38 +646,5 @@ export async function testRuntime(db: DbOrTx, id: string): Promise<AgentRuntime>
   requireModel(runtime);
   return runtime;
 }
-
-/** Runs every saved test of an agent, four at a time, and saves the results. */
-export async function runSavedTests(
-  db: DbOrTx,
-  id: string,
-  progress: {
-    /** Called before the first test, with their number. */
-    onStart?: (count: number) => void;
-    /** Called after each test, with its run. */
-    onRun?: (test: AgentTest, run: CaseRun) => void;
-  } = {},
-): Promise<TestRunResult> {
-  const runtime = await testRuntime(db, id);
-  const rows = await db
-    .select()
-    .from(agentTests)
-    .where(eq(agentTests.agentId, id))
-    .orderBy(asc(agentTests.createdAt));
-  progress.onStart?.(rows.length);
-  const results = await inParallel(rows, 4, async (row) => {
-    const { test, run } = await runTest(db, runtime, row);
-    progress.onRun?.(test, run);
-    return test;
-  });
-  const passed = results.filter((test) => test.lastPassed).length;
-  return { passed, failed: results.length - passed, tests: results };
-}
-
-/** Runs every saved test, four at a time. */
-router.post("/agents/:id/tests/run", async (c) => {
-  requireUser(c);
-  return c.json(await runSavedTests(getDb(), idParam(c)));
-});
 
 export default router;
