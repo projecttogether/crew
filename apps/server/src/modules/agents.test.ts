@@ -26,4 +26,21 @@ describe("judge", () => {
       failure: "The agent posted its headline message",
     });
   });
+
+  it("passes an expected URL cited as a section of the page", () => {
+    const answer = { expectation: "answer", expectedUrl: "https://it.example.org/zoom" };
+    const cited = (url: string) => ({
+      ...run("answered", "Use zoom2@."),
+      sources: [{ ref: "S1", knowledgeSourceName: "KB", title: "Zoom", url, section: null, text: "x" }],
+      citedRefs: ["S1"],
+    });
+    expect(judge(answer, cited("https://it.example.org/zoom/#accounts"))).toEqual({
+      passed: true,
+      failure: null,
+    });
+    expect(judge(answer, cited("https://it.example.org/zoom-rooms"))).toEqual({
+      passed: false,
+      failure: "The answer did not cite https://it.example.org/zoom",
+    });
+  });
 });

@@ -51,8 +51,9 @@ status are tables.
    enabled agent; no bots, edits or the bot's own messages; nothing older
    than 15 minutes (no late answers after downtime). Top-level messages
    count in reply mode "questions", or with a mention; thread replies count
-   with a mention, or as follow-ups in threads the agent answered (if the
-   agent allows it and the reply mentions nobody else), or under a headline
+   with a mention, or as follow-ups from the person the agent answered in
+   that thread (if the agent allows it and the reply mentions nobody else),
+   or under a headline
    (below) when the poster replies.
 3. **Record the exchange** (outcome `pending`): one row per Slack message
    (unique on channel and message timestamp), so a redelivered event stops
@@ -74,7 +75,8 @@ status are tables.
    question. It answers only from the passages and names the refs it used,
    or reports that they don't answer the question.
 7. **Post** in the thread: the answer converted to Slack mrkdwn, plus links
-   to the cited passages. The model never writes links of its own into that
+   to the cited passages (each page once, and none the answer already
+   links). The model never writes links of its own into that
    line. Links in the answer stay links only when their URL appears in the
    passages or the instructions; others keep just their text. Without an
    answer, the agent posts its escalation message or stays silent; under a

@@ -145,6 +145,8 @@ export const exchanges = pgTable(
     reason: text("reason"),
     searchQueries: jsonb("search_queries").$type<string[]>().notNull().default([]),
     sources: jsonb("sources").$type<{ title: string; url: string | null }[]>().notNull().default([]),
+    /** Passages the search found (`sources` holds the cited ones); null when the agent didn't search. */
+    sourcesFound: integer("sources_found"),
     provider: text("provider"),
     model: text("model"),
     usedFallback: boolean("used_fallback").notNull().default(false),

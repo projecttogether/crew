@@ -18,7 +18,10 @@ export const exchangeSchema = z.object({
   answer: z.string().nullable(),
   outcome: outcomeSchema,
   reason: z.string().nullable(),
+  /** The passages the answer cites. */
   sources: z.array(z.object({ title: z.string(), url: z.string().nullable() })),
+  /** How many passages the search found; null when the agent didn't search. */
+  sourcesFound: z.number().int().nullable(),
   provider: z.string().nullable(),
   model: z.string().nullable(),
   usedFallback: z.boolean(),

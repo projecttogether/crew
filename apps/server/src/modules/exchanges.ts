@@ -26,6 +26,7 @@ function toExchange(row: Row, workspaceUrl: string | null): Exchange {
     outcome: row.outcome as Outcome,
     reason: row.reason,
     sources: row.sources,
+    sourcesFound: row.sourcesFound,
     provider: row.provider,
     model: row.model,
     usedFallback: row.usedFallback,

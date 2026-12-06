@@ -105,7 +105,8 @@ export async function shouldConsider(
         or(eq(exchanges.threadTs, event.thread_ts!), eq(exchanges.messageTs, event.thread_ts!)),
       ),
     );
-  if (rows.some((row) => row.outcome === "answered")) {
+  // Follow-ups come from the people the agent answered here; colleagues' replies are for people.
+  if (rows.some((row) => row.outcome === "answered" && row.slackUserId === event.user)) {
     if (!agent.followUpsInThreads) return no;
     // Replies addressed to someone else are for people.
     if (mentions.some((id) => id !== botUserId)) return no;
@@ -347,6 +348,7 @@ async function recordResult(
       searchQueries: sql`case when ${exchanges.textRemovedAt} is null
         then ${JSON.stringify(keepText ? (result?.searchQueries ?? []) : [])}::jsonb else '[]'::jsonb end`,
       sources: cited.map((source) => ({ title: source.title, url: source.url })),
+      sourcesFound: result && result.searchQueries.length > 0 ? result.sources.length : null,
       provider: result?.provider ?? null,
       model: result?.model ?? null,
       usedFallback: result?.usedFallback ?? false,
