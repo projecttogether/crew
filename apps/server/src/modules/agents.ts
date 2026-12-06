@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { and, asc, eq, inArray, ne } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, ne } from "drizzle-orm";
 import {
   agentInputSchema,
   agentTestInputSchema,
@@ -474,19 +474,26 @@ export async function inParallel<T, R>(
   return results;
 }
 
-/** Runs a saved test and stores the result as its last one. */
-export async function runTest(
-  db: DbOrTx,
-  runtime: AgentRuntime,
-  row: typeof agentTests.$inferSelect,
-): Promise<{ test: AgentTest; run: CaseRun }> {
-  const run = await runCase(runtime, {
+type TestRow = typeof agentTests.$inferSelect;
+
+/** A saved test as `runCase` takes it. */
+export function caseOf(row: TestRow) {
+  return {
     question: row.question,
     expectation: row.expectation as TestCase["expectation"],
     expectedUrl: row.expectedUrl,
     headline: row.headline,
     mentioned: row.mentioned,
-  });
+  };
+}
+
+/**
+ * Stores a run as the test's last result, only while the test is as it was
+ * run: a run of all tests takes minutes, and a test edited meanwhile must not
+ * get the old question's result. Returns the test (as it was run, when it was
+ * edited or deleted).
+ */
+export async function saveTestResult(db: DbOrTx, row: TestRow, run: CaseRun): Promise<AgentTest> {
   const [updated] = await db
     .update(agentTests)
     .set({
@@ -497,10 +504,30 @@ export async function runTest(
       lastFailure: run.failure,
       updatedAt: new Date(),
     })
-    .where(eq(agentTests.id, row.id))
+    .where(
+      and(
+        eq(agentTests.id, row.id),
+        eq(agentTests.question, row.question),
+        eq(agentTests.expectation, row.expectation),
+        row.expectedUrl === null
+          ? isNull(agentTests.expectedUrl)
+          : eq(agentTests.expectedUrl, row.expectedUrl),
+        row.headline === null ? isNull(agentTests.headline) : eq(agentTests.headline, row.headline),
+        eq(agentTests.mentioned, row.mentioned),
+      ),
+    )
     .returning();
-  // Deleted while it ran (a run of all tests takes minutes): the run still counts it.
-  return { test: toTest(updated ?? row), run };
+  return toTest(updated ?? row);
+}
+
+/** Runs a saved test and stores the result as its last one. */
+export async function runTest(
+  db: DbOrTx,
+  runtime: AgentRuntime,
+  row: TestRow,
+): Promise<{ test: AgentTest; run: CaseRun }> {
+  const run = await runCase(runtime, caseOf(row));
+  return { test: await saveTestResult(db, row, run), run };
 }
 
 /** A saved test's columns; the URL only counts for "answer". */

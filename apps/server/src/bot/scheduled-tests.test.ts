@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { TestRun, TestRunItem } from "@support-agent/shared/api/agents";
-import { isDue, scheduledRunText } from "./scheduled-tests";
+import { isDue, nextMonth, scheduledRunText } from "./scheduled-tests";
 
 describe("isDue", () => {
   const now = new Date("2026-12-06T10:00:00Z");
@@ -16,6 +16,17 @@ describe("isDue", () => {
     expect(isDue("weekly", new Date("2026-11-29T11:30:00Z"), now)).toBe(false);
     expect(isDue("monthly", new Date("2026-11-06T10:30:00Z"), now)).toBe(true);
     expect(isDue("monthly", new Date("2026-11-07T09:00:00Z"), now)).toBe(false);
+  });
+});
+
+describe("nextMonth", () => {
+  it("keeps the day, or takes the month's last day when it is shorter", () => {
+    const next = (iso: string) => nextMonth(new Date(iso)).toISOString();
+    expect(next("2026-12-06T10:00:00.000Z")).toBe("2027-01-06T10:00:00.000Z");
+    expect(next("2027-01-31T10:00:00.000Z")).toBe("2027-02-28T10:00:00.000Z");
+    expect(next("2028-01-31T10:00:00.000Z")).toBe("2028-02-29T10:00:00.000Z");
+    expect(next("2027-02-28T10:00:00.000Z")).toBe("2027-03-28T10:00:00.000Z");
+    expect(isDue("monthly", new Date("2027-01-31T10:00:00Z"), new Date("2027-02-28T09:30:00Z"))).toBe(true);
   });
 });
 
@@ -39,6 +50,7 @@ describe("scheduledRunText", () => {
     outputTokens: 0,
     startedAt: "2026-12-06T10:00:00.000Z",
     finishedAt: "2026-12-06T10:05:00.000Z",
+    previousPassed: null,
     ...fields,
   });
   const item = (passed: boolean) => ({ passed }) as TestRunItem;

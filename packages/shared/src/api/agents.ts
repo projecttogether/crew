@@ -285,6 +285,8 @@ export const testRunSchema = z.object({
   outputTokens: z.number().int(),
   startedAt: z.string(),
   finishedAt: z.string().nullable(),
+  /** Passed tests of the finished run before this one; null for the first. */
+  previousPassed: z.number().int().nullable(),
 });
 export type TestRun = z.infer<typeof testRunSchema>;
 
@@ -301,6 +303,8 @@ export const testRunItemSchema = z.object({
   question: z.string(),
   expectation: testExpectationSchema,
   expectedUrl: z.string().nullable(),
+  headline: z.string().nullable(),
+  mentioned: z.boolean(),
   passed: z.boolean(),
   failure: z.string().nullable(),
   outcome: outcomeSchema,
@@ -313,7 +317,7 @@ export const testRunDetailSchema = testRunSchema.extend({
   results: z.array(testRunItemSchema),
   /** The finished run before this one, to compare with; null for the first. */
   previous: testRunSchema.nullable(),
-  /** Tests in both runs whose verdict changed: newly failing first. */
+  /** Tests in both runs, unchanged, whose verdict changed: newly failing first. */
   changes: z.array(testRunItemSchema),
 });
 export type TestRunDetail = z.infer<typeof testRunDetailSchema>;

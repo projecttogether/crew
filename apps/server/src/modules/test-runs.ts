@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { and, asc, desc, eq, lt, sql } from "drizzle-orm";
+import { and, asc, desc, eq, getTableColumns, lt, sql } from "drizzle-orm";
 import {
   testScheduleInputSchema,
   type AgentTest,
@@ -10,7 +10,7 @@ import {
   type TestRunTrigger,
   type TestSchedule,
 } from "@support-agent/shared/api/agents";
-import { getDb, type Db, type DbOrTx } from "../db/client";
+import { getDb, type Db, type DbOrTx, type Tx } from "../db/client";
 import { agents, agentTests, testRuns } from "../db/schema";
 import { audit } from "../core/audit";
 import type { Actor } from "../auth/principal";
@@ -18,7 +18,7 @@ import type { AppEnv } from "../http/env";
 import { AppError, conflict, notFound } from "../http/errors";
 import { idParam, jsonBody, requireUser } from "../http/middleware";
 import { logger } from "../logger";
-import { inParallel, runTest, testRuntime, type CaseRun } from "./agents";
+import { caseOf, runCase, saveTestResult, testRuntime, type CaseRun } from "./agents";
 import { iso, isoRequired } from "./util";
 
 /** A running run whose counts did not change for this long was interrupted. */
@@ -28,7 +28,7 @@ const PARALLEL = 4;
 
 type RunRow = typeof testRuns.$inferSelect;
 
-function toRun(row: RunRow): TestRun {
+function toRun(row: Omit<RunRow, "results">, previousPassed: number | null = null): TestRun {
   return {
     id: row.id,
     agentId: row.agentId,
@@ -47,6 +47,7 @@ function toRun(row: RunRow): TestRun {
     outputTokens: row.outputTokens,
     startedAt: isoRequired(row.startedAt),
     finishedAt: iso(row.finishedAt),
+    previousPassed,
   };
 }
 
@@ -70,6 +71,8 @@ function itemOf(row: typeof agentTests.$inferSelect, run: CaseRun): TestRunItem 
     question: row.question,
     expectation: row.expectation as TestRunItem["expectation"],
     expectedUrl: row.expectedUrl,
+    headline: row.headline,
+    mentioned: row.mentioned,
     passed: run.passed,
     failure: run.failure,
     outcome: run.result.outcome,
@@ -96,22 +99,36 @@ function failureOf(error: unknown): string {
   return "The run stopped with an error; the logs have the details";
 }
 
-export type RunProgress = {
+export type RunOptions = {
   /** Called after each test with its position among the saved tests. */
   onRun?: (index: number, test: AgentTest, run: CaseRun) => void;
+  /**
+   * Checked under the agent's row lock right before the run is recorded (the
+   * schedule's check that the run is still due); false refuses with `not_due`.
+   */
+  claim?: (tx: Tx) => Promise<boolean>;
 };
+
+/** Locks the agent's row for the rest of the transaction; refuses an unknown agent. */
+async function lockAgent(tx: Tx, agentId: string) {
+  const [row] = await tx.select({ id: agents.id }).from(agents).where(eq(agents.id, agentId)).for("update");
+  if (!row) throw notFound("Agent not found");
+}
 
 /**
  * Starts a run of all saved tests of an agent, four at a time: refused
  * (AppError) when the agent has no model or no saved tests, or a run of the
  * agent is still going. `finished` settles with the stored run; it does not
- * reject for a failed test or model error, which the run records.
+ * reject for a failed test or model error, which the run records. After an
+ * unexpected error no further test starts, and the run is stored as failed
+ * once the tests in progress are done. A run marked interrupted meanwhile (its
+ * counts stopped for 15 minutes) writes nothing more.
  */
 export async function startTestRun(
   db: Db,
   agentId: string,
   trigger: TestRunTrigger,
-  progress: RunProgress = {},
+  options: RunOptions = {},
 ): Promise<{ run: TestRun; finished: Promise<TestRun> }> {
   const runtime = await testRuntime(db, agentId);
   const rows = await db
@@ -120,31 +137,42 @@ export async function startTestRun(
     .where(eq(agentTests.agentId, agentId))
     .orderBy(asc(agentTests.createdAt));
   if (rows.length === 0) throw new AppError(404, "no_tests", "The agent has no saved tests");
-  await markInterrupted(db, agentId);
   const target = runtime.main ?? runtime.fallback;
-  const [created] = await db
-    .insert(testRuns)
-    .values({
-      agentId,
-      trigger,
-      total: rows.length,
-      model: target ? `${target.connection.name} ${target.model}` : null,
-    })
-    .onConflictDoNothing()
-    .returning();
-  if (!created) throw conflict("The agent's tests are running already", "tests_running");
+  const created = await db.transaction(async (tx) => {
+    await lockAgent(tx, agentId);
+    if (options.claim && !(await options.claim(tx))) {
+      throw conflict("The run is not due any more", "not_due");
+    }
+    await markInterrupted(tx, agentId);
+    const [row] = await tx
+      .insert(testRuns)
+      .values({
+        agentId,
+        trigger,
+        total: rows.length,
+        model: target ? `${target.connection.name} ${target.model}` : null,
+      })
+      .onConflictDoNothing()
+      .returning();
+    if (!row) throw conflict("The agent's tests are running already", "tests_running");
+    return row;
+  });
+  /** Only while the run is still the agent's running one. */
+  const owned = and(eq(testRuns.id, created.id), eq(testRuns.status, "running"));
 
   const finished = (async () => {
-    const items: TestRunItem[] = new Array(rows.length);
-    try {
-      await inParallel(
-        rows.map((row, index) => ({ row, index })),
-        PARALLEL,
-        async ({ row, index }) => {
-          const { test, run } = await runTest(db, runtime, row);
-          items[index] = itemOf(row, run);
+    const items: (TestRunItem | undefined)[] = new Array(rows.length);
+    let next = 0;
+    // Set by the workers: the run was marked interrupted, or an unexpected error.
+    const stop: { lost: boolean; failure: { error: unknown } | null } = { lost: false, failure: null };
+    const worker = async () => {
+      while (!stop.lost && !stop.failure && next < rows.length) {
+        const index = next++;
+        const row = rows[index]!;
+        try {
+          const run = await runCase(runtime, caseOf(row));
           // Increments: the four tests finish in any order.
-          await db
+          const [counted] = await db
             .update(testRuns)
             .set({
               done: sql`${testRuns.done} + 1`,
@@ -153,49 +181,59 @@ export async function startTestRun(
               outputTokens: sql`${testRuns.outputTokens} + ${run.result.usage.outputTokens}`,
               updatedAt: new Date(),
             })
-            .where(eq(testRuns.id, created.id));
-          progress.onRun?.(index, test, run);
-        },
-      );
-      const [row] = await db
-        .update(testRuns)
-        .set({
-          status: "done",
-          results: items,
-          ...expectedCounts(items),
-          updatedAt: new Date(),
-          finishedAt: new Date(),
-        })
-        .where(eq(testRuns.id, created.id))
-        .returning();
-      return toRun(row!);
-    } catch (error) {
-      logger.warn({ err: error, agentId, testRunId: created.id }, "test run failed");
-      const done = items.filter(Boolean);
-      const [row] = await db
-        .update(testRuns)
-        .set({
-          status: "failed",
-          error: failureOf(error),
-          results: done,
-          ...expectedCounts(done),
-          updatedAt: new Date(),
-          finishedAt: new Date(),
-        })
-        .where(eq(testRuns.id, created.id))
-        .returning();
-      return toRun(row!);
-    }
+            .where(owned)
+            .returning({ id: testRuns.id });
+          if (!counted) {
+            stop.lost = true;
+            return;
+          }
+          items[index] = itemOf(row, run);
+          const test = await saveTestResult(db, row, run);
+          options.onRun?.(index, test, run);
+        } catch (error) {
+          stop.failure ??= { error };
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(PARALLEL, rows.length) }, worker));
+    const results = items.filter((item) => item !== undefined);
+    const { failure } = stop;
+    if (failure) logger.warn({ err: failure.error, agentId, testRunId: created.id }, "test run failed");
+    const [row] = stop.lost
+      ? []
+      : await db
+          .update(testRuns)
+          .set({
+            status: failure ? "failed" : "done",
+            error: failure ? failureOf(failure.error) : null,
+            results,
+            ...expectedCounts(results),
+            updatedAt: new Date(),
+            finishedAt: new Date(),
+          })
+          .where(owned)
+          .returning();
+    if (row) return toRun(row);
+    // Marked interrupted meanwhile: it stays so.
+    const [current] = await db.select().from(testRuns).where(eq(testRuns.id, created.id));
+    return toRun(current!);
   })();
   return { run: toRun(created), finished };
 }
 
-/** Tests in both runs whose verdict changed: newly failing first. */
+/** What makes a test the same test across runs: an edited one is a new test. */
+const definition = (item: TestRunItem) =>
+  JSON.stringify([item.question, item.expectation, item.expectedUrl, item.headline, item.mentioned]);
+
+/** Tests in both runs, unchanged, whose verdict changed: newly failing first. */
 export function changesBetween(previous: TestRunItem[], current: TestRunItem[]): TestRunItem[] {
-  const before = new Map(previous.map((item) => [item.testId, item.passed]));
-  const changed = current.filter(
-    (item) => before.has(item.testId) && before.get(item.testId) !== item.passed,
-  );
+  const before = new Map(previous.map((item) => [item.testId, item]));
+  const changed = current.filter((item) => {
+    const earlier = before.get(item.testId);
+    return (
+      earlier !== undefined && definition(earlier) === definition(item) && earlier.passed !== item.passed
+    );
+  });
   return [...changed.filter((item) => !item.passed), ...changed.filter((item) => item.passed)];
 }
 
@@ -223,13 +261,24 @@ export async function listTestRuns(db: DbOrTx, agentId: string): Promise<TestRun
     .where(eq(agents.id, agentId));
   if (!agent) throw notFound("Agent not found");
   await markInterrupted(db, agentId);
+  // Without the verdicts: the page polls this while a run goes.
+  const { results: _results, ...summary } = getTableColumns(testRuns);
   const rows = await db
-    .select()
+    .select({
+      ...summary,
+      previousPassed: sql<number | null>`(
+        select p.passed from test_runs p
+        where p.agent_id = ${testRuns.agentId} and p.status = 'done' and p.started_at < ${testRuns.startedAt}
+        order by p.started_at desc limit 1)`,
+    })
     .from(testRuns)
     .where(eq(testRuns.agentId, agentId))
     .orderBy(desc(testRuns.startedAt))
-    .limit(50);
-  return { schedule: agent.testSchedule as TestSchedule, items: rows.map(toRun) };
+    .limit(100);
+  return {
+    schedule: agent.testSchedule as TestSchedule,
+    items: rows.map(({ previousPassed, ...row }) => toRun(row, previousPassed)),
+  };
 }
 
 export async function loadTestRun(db: DbOrTx, agentId: string, runId: string): Promise<TestRunDetail> {
@@ -241,7 +290,7 @@ export async function loadTestRun(db: DbOrTx, agentId: string, runId: string): P
   if (!row) throw notFound("Test run not found");
   const previous = await previousRun(db, row);
   return {
-    ...toRun(row),
+    ...toRun(row, previous?.passed ?? null),
     results: row.results,
     previous: previous ? toRun(previous) : null,
     changes: previous ? changesBetween(previous.results, row.results) : [],
@@ -270,19 +319,27 @@ export async function setTestSchedule(
   return schedule;
 }
 
-/** Stores a run that could not start, so the schedule waits for the next due time. */
+/**
+ * Stores a run that could not start, so the schedule waits for the next due
+ * time; null when `claim` (under the agent's row lock) says it is not due.
+ */
 export async function recordFailedRun(
-  db: DbOrTx,
+  db: Db,
   agentId: string,
   trigger: TestRunTrigger,
   total: number,
   error: unknown,
-): Promise<TestRun> {
-  const [row] = await db
-    .insert(testRuns)
-    .values({ agentId, trigger, status: "failed", error: failureOf(error), total, finishedAt: new Date() })
-    .returning();
-  return toRun(row!);
+  claim: (tx: Tx) => Promise<boolean>,
+): Promise<TestRun | null> {
+  return db.transaction(async (tx) => {
+    await lockAgent(tx, agentId);
+    if (!(await claim(tx))) return null;
+    const [row] = await tx
+      .insert(testRuns)
+      .values({ agentId, trigger, status: "failed", error: failureOf(error), total, finishedAt: new Date() })
+      .returning();
+    return toRun(row!);
+  });
 }
 
 // ---------------------------------------------------------------------------

@@ -200,6 +200,68 @@ describe("test runs", () => {
     expect(none.status).toBe(409); // no model comes first
   });
 
+  it("keeps an edited test's state and leaves it out of the comparison", async () => {
+    const { admin, id, printerTestId } = await setup();
+    await runAll(admin.id, id);
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    answer = async () => {
+      await gate;
+      return { status: "no_answer", answer: "", citedRefs: [] };
+    };
+    const started = await request("POST", `/api/v1/agents/${id}/test-runs`, { userId: admin.id, body: {} });
+    await request("PUT", `/api/v1/agents/${id}/tests/${printerTestId}`, {
+      userId: admin.id,
+      body: { question: "Where is the printer on floor 3?", expectation: "answer", expectedUrl: null },
+    });
+    release();
+    await settledTestRuns();
+    const tests = await request("GET", `/api/v1/agents/${id}/tests`, { userId: admin.id });
+    expect(tests.body.items[0]).toMatchObject({
+      question: "Where is the printer on floor 3?",
+      lastRunAt: null,
+      lastPassed: null,
+    });
+    const detail = await request("GET", `/api/v1/agents/${id}/test-runs/${started.body.id}`, {
+      userId: admin.id,
+    });
+    // The run counts the test as it ran it.
+    expect(detail.body.results[0]).toMatchObject({ question: "Where is the printer?", passed: false });
+    expect(detail.body.changes).toHaveLength(2);
+
+    // The next run compares only the test that stayed the same.
+    const third = await runAll(admin.id, id);
+    expect(third.changes).toEqual([]);
+    answer = async () => ({ status: "answered", answer: "Floor 2.", citedRefs: ["S1"] });
+    const fourth = await runAll(admin.id, id);
+    expect(fourth.changes.map((change: { question: string }) => change.question)).toEqual([
+      "Where is the printer on floor 3?",
+      "It prints nothing",
+    ]);
+  });
+
+  it("writes nothing more once its run was marked interrupted", async () => {
+    const { admin, id } = await setup();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    answer = async () => {
+      await gate;
+      return { status: "answered", answer: "Floor 2.", citedRefs: ["S1"] };
+    };
+    const started = await request("POST", `/api/v1/agents/${id}/test-runs`, { userId: admin.id, body: {} });
+    // As markInterrupted does after 15 minutes without progress.
+    await getDb().update(testRuns).set({ status: "interrupted" }).where(eq(testRuns.id, started.body.id));
+    release();
+    await settledTestRuns();
+    const [row] = await getDb().select().from(testRuns).where(eq(testRuns.id, started.body.id));
+    expect(row).toMatchObject({ status: "interrupted", done: 0, passed: 0, results: [] });
+    const tests = await request("GET", `/api/v1/agents/${id}/tests`, { userId: admin.id });
+    expect(tests.body.items.map((test: { lastRunAt: string | null }) => test.lastRunAt)).toEqual([
+      null,
+      null,
+    ]);
+  });
+
   it("shows a run whose process stopped as interrupted", async () => {
     const { admin, id } = await setup();
     const hourAgo = new Date(Date.now() - 60 * 60_000);
@@ -269,6 +331,33 @@ describe("runDueTests", () => {
     expect(messages[1]).toContain(
       `passed 0 of 2 saved tests (0 %) in the weekly run, 2 fewer than on ${weekAgo.toISOString().slice(0, 10)} (2 of 2). Newly failing: 2, newly passing: 0.`,
     );
+  });
+
+  it("runs a due run once when two bot processes check at the same time", async () => {
+    const { admin, id } = await setup();
+    await request("PUT", `/api/v1/agents/${id}/test-schedule`, {
+      userId: admin.id,
+      body: { schedule: "weekly" },
+    });
+    const messages: string[] = [];
+    const notify = async (text: string) => void messages.push(text);
+    await Promise.all([runDueTests(getDb(), notify), runDueTests(getDb(), notify)]);
+    expect(await getDb().select().from(testRuns)).toHaveLength(1);
+    expect(messages).toHaveLength(1);
+
+    // Without a model, both would store a failed run.
+    await getDb().delete(testRuns);
+    const agent = await request("GET", `/api/v1/agents/${id}`, { userId: admin.id });
+    await request("PUT", `/api/v1/agents/${id}`, {
+      userId: admin.id,
+      body: {
+        ...agentInput({ knowledgeSourceIds: agent.body.knowledgeSourceIds }),
+        version: agent.body.version,
+      },
+    });
+    await Promise.all([runDueTests(getDb(), notify), runDueTests(getDb(), notify)]);
+    expect((await getDb().select().from(testRuns)).map((run) => run.status)).toEqual(["failed"]);
+    expect(messages).toHaveLength(2);
   });
 
   it("stores a run that could not start and tries again only when due", async () => {

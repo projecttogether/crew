@@ -1,7 +1,7 @@
 import { and, count, desc, eq, inArray, ne } from "drizzle-orm";
 import type { TestRun, TestRunItem, TestSchedule } from "@support-agent/shared/api/agents";
 import { config } from "../config";
-import type { Db } from "../db/client";
+import type { Db, DbOrTx, Tx } from "../db/client";
 import { agents, agentTests, testRuns } from "../db/schema";
 import { escapeMrkdwn } from "../agent/slack-format";
 import { AppError } from "../http/errors";
@@ -16,10 +16,19 @@ const SLACK_MS = 60 * 60_000;
 export function isDue(schedule: TestSchedule, lastStartedAt: Date | null, now: Date): boolean {
   if (schedule === "off") return false;
   if (!lastStartedAt) return true;
-  const next = new Date(lastStartedAt);
-  if (schedule === "weekly") next.setTime(next.getTime() + 7 * DAY_MS);
-  else next.setUTCMonth(next.getUTCMonth() + 1);
+  const next =
+    schedule === "weekly" ? new Date(lastStartedAt.getTime() + 7 * DAY_MS) : nextMonth(lastStartedAt);
   return now.getTime() >= next.getTime() - SLACK_MS;
+}
+
+/** The same day and time a month later; the month's last day when it is shorter (31 Jan → 28 Feb). */
+export function nextMonth(date: Date): Date {
+  const next = new Date(date);
+  next.setUTCDate(1);
+  next.setUTCMonth(next.getUTCMonth() + 1);
+  const lastDay = new Date(Date.UTC(next.getUTCFullYear(), next.getUTCMonth() + 1, 0)).getUTCDate();
+  next.setUTCDate(Math.min(date.getUTCDate(), lastDay));
+  return next;
 }
 
 const percent = (part: number, whole: number) => (whole === 0 ? 0 : Math.round((part / whole) * 100));
@@ -57,8 +66,8 @@ export function scheduledRunText(
  * Runs the saved tests of every agent whose schedule is due, one agent after
  * the other, and reports each run with `notify` (the alert channel). A run
  * that could not start (no model, for example) is stored as failed, so it is
- * tried again only at the next due time. Interrupted runs don't count: the
- * next check runs them again.
+ * tried again only at the next due time; other errors are tried again at the
+ * next check. Interrupted runs don't count: the next check runs them again.
  */
 export async function runDueTests(db: Db, notify: (text: string) => Promise<void>, now = new Date()) {
   await markInterrupted(db);
@@ -67,31 +76,64 @@ export async function runDueTests(db: Db, notify: (text: string) => Promise<void
     .from(agents)
     .where(ne(agents.testSchedule, "off"));
   for (const agent of scheduled) {
-    const schedule = agent.testSchedule as TestSchedule;
-    const [last] = await db
-      .select({ startedAt: testRuns.startedAt })
-      .from(testRuns)
-      .where(and(eq(testRuns.agentId, agent.id), inArray(testRuns.status, ["running", "done", "failed"])))
-      .orderBy(desc(testRuns.startedAt))
-      .limit(1);
-    if (!isDue(schedule, last?.startedAt ?? null, now)) continue;
-    const [saved] = await db
-      .select({ value: count() })
-      .from(agentTests)
-      .where(eq(agentTests.agentId, agent.id));
-    if (!saved?.value) continue;
-
-    let run: TestRun;
     try {
-      run = await (await startTestRun(db, agent.id, "schedule")).finished;
+      await runIfDue(db, agent, notify, now);
     } catch (error) {
-      if (error instanceof AppError && error.code === "tests_running") continue;
-      logger.warn({ err: error, agentId: agent.id }, "scheduled test run could not start");
-      run = await recordFailedRun(db, agent.id, "schedule", saved.value, error);
+      // A database hiccup, for example: the next check tries again.
+      logger.warn({ err: error, agentId: agent.id }, "scheduled test run failed");
     }
-    const detail = await loadTestRun(db, agent.id, run.id);
-    await notify(scheduledRunText(agent, schedule, run, detail.previous, detail.changes)).catch(
-      (error: unknown) => logger.warn({ err: error, agentId: agent.id }, "test run message failed"),
-    );
   }
+}
+
+/** When the agent's last run (not an interrupted one) started. */
+async function lastStart(db: DbOrTx, agentId: string): Promise<Date | null> {
+  const [last] = await db
+    .select({ startedAt: testRuns.startedAt })
+    .from(testRuns)
+    .where(and(eq(testRuns.agentId, agentId), inArray(testRuns.status, ["running", "done", "failed"])))
+    .orderBy(desc(testRuns.startedAt))
+    .limit(1);
+  return last?.startedAt ?? null;
+}
+
+async function runIfDue(
+  db: Db,
+  agent: { id: string; name: string; testSchedule: string },
+  notify: (text: string) => Promise<void>,
+  now: Date,
+) {
+  const schedule = agent.testSchedule as TestSchedule;
+  if (!isDue(schedule, await lastStart(db, agent.id), now)) return;
+  const [saved] = await db
+    .select({ value: count() })
+    .from(agentTests)
+    .where(eq(agentTests.agentId, agent.id));
+  if (!saved?.value) return;
+  // Checked again under the agent's row lock, as the run is recorded: another
+  // bot process may have run it meanwhile, or an editor turned the schedule off.
+  const claim = async (tx: Tx) => {
+    const [current] = await tx
+      .select({ testSchedule: agents.testSchedule })
+      .from(agents)
+      .where(eq(agents.id, agent.id));
+    return isDue((current?.testSchedule ?? "off") as TestSchedule, await lastStart(tx, agent.id), now);
+  };
+
+  let run: TestRun;
+  try {
+    run = await (await startTestRun(db, agent.id, "schedule", { claim })).finished;
+  } catch (error) {
+    if (!(error instanceof AppError)) throw error;
+    if (error.code === "tests_running" || error.code === "not_due") return;
+    // What the agent lacks (no model, for example) is stored as a failed run,
+    // so the schedule waits for the next due time instead of trying every hour.
+    logger.warn({ err: error, agentId: agent.id }, "scheduled test run could not start");
+    const failed = await recordFailedRun(db, agent.id, "schedule", saved.value, error, claim);
+    if (!failed) return;
+    run = failed;
+  }
+  const detail = await loadTestRun(db, agent.id, run.id);
+  await notify(scheduledRunText(agent, schedule, run, detail.previous, detail.changes)).catch(
+    (error: unknown) => logger.warn({ err: error, agentId: agent.id }, "test run message failed"),
+  );
 }

@@ -125,12 +125,15 @@ export function useRunAgentTest(agentId: string) {
   });
 }
 
-/** The agent's test runs, newest first; checked every two seconds while one runs. */
+/**
+ * The agent's test runs, newest first: checked every two seconds while one
+ * runs, and every minute otherwise (scheduled and command line runs).
+ */
 export function useTestRuns(agentId: string) {
   return useQuery({
     queryKey: agentKeys.runs(agentId),
     queryFn: () => api.get<TestRunList>(`/agents/${agentId}/test-runs`),
-    refetchInterval: (query) => (query.state.data?.items[0]?.status === "running" ? 2000 : false),
+    refetchInterval: (query) => (query.state.data?.items[0]?.status === "running" ? 2000 : 60_000),
   });
 }
 

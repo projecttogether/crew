@@ -7,6 +7,8 @@ const item = (testId: string, passed: boolean): TestRunItem => ({
   question: testId,
   expectation: "answer",
   expectedUrl: null,
+  headline: null,
+  mentioned: false,
   passed,
   failure: passed ? null : "The agent found no answer",
   outcome: passed ? "answered" : "no_answer",
@@ -22,5 +24,11 @@ describe("changesBetween", () => {
       ["a", false],
       ["b", true],
     ]);
+  });
+
+  it("leaves out a test edited between the runs", () => {
+    const edited = { ...item("a", false), question: "Where is the printer on floor 3?" };
+    expect(changesBetween([item("a", true)], [edited])).toEqual([]);
+    expect(changesBetween([item("a", true)], [{ ...item("a", false), mentioned: true }])).toEqual([]);
   });
 });

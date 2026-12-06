@@ -40,9 +40,10 @@ function RunResult({ run }: { run: TestRun }) {
 }
 
 /** Passed tests compared with the finished run before. */
-function Change({ run, previous }: { run: TestRun; previous: TestRun | undefined }) {
-  if (run.status !== "done" || !previous) return <span className="text-muted-foreground">–</span>;
-  const difference = run.passed - previous.passed;
+function Change({ run }: { run: TestRun }) {
+  if (run.status !== "done" || run.previousPassed === null)
+    return <span className="text-muted-foreground">–</span>;
+  const difference = run.passed - run.previousPassed;
   if (difference === 0) return <span className="text-muted-foreground">±0</span>;
   return (
     <span className={difference > 0 ? "text-success" : "text-destructive"}>
@@ -146,8 +147,6 @@ export function TestRuns({ agentId }: { agentId: string }) {
   const runs = useTestRuns(agentId);
   const [open, setOpen] = useState<string | null>(null);
   const items = runs.data?.items ?? [];
-  /** The finished run before each run, for the change column. */
-  const previousOf = (index: number) => items.slice(index + 1).find((item) => item.status === "done");
 
   return (
     <Card>
@@ -177,7 +176,7 @@ export function TestRuns({ agentId }: { agentId: string }) {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {items.map((run, index) => {
+              {items.map((run) => {
                 const expanded = open === run.id;
                 return [
                   <TableRow key={run.id}>
@@ -202,7 +201,7 @@ export function TestRuns({ agentId }: { agentId: string }) {
                       <RunResult run={run} />
                     </TableCell>
                     <TableCell>
-                      <Change run={run} previous={previousOf(index)} />
+                      <Change run={run} />
                     </TableCell>
                     <TableCell className="whitespace-nowrap">
                       {run.status === "done" && run.expectedTotal > 0

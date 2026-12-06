@@ -383,7 +383,7 @@ export function SavedTests(props: {
   const latest = runs.data?.items[0];
   const running = latest?.status === "running";
 
-  // When a run that was going finishes: show the tests' new results and the outcome.
+  // When a run started here or seen going finishes: show the tests' new results and the outcome.
   const watched = useRef<string | null>(null);
   useEffect(() => {
     if (!latest) return;
@@ -404,7 +404,8 @@ export function SavedTests(props: {
 
   const runAll = async () => {
     try {
-      await start.mutateAsync();
+      // A short run can finish before the list shows it running.
+      watched.current = (await start.mutateAsync()).id;
     } catch (error) {
       toast.error(errorMessage(error));
     }

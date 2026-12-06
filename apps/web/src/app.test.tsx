@@ -87,6 +87,7 @@ const earlierRun: TestRun = {
   outputTokens: 141_773,
   startedAt: "2026-11-06T09:00:00.000Z",
   finishedAt: "2026-11-06T09:25:00.000Z",
+  previousPassed: null,
 };
 const run: TestRun = {
   ...earlierRun,
@@ -95,6 +96,7 @@ const run: TestRun = {
   passed: 180,
   startedAt: AT,
   finishedAt: AT,
+  previousPassed: 183,
 };
 /** The agent's runs, newest first; tests change it. */
 let runs: TestRun[] = [];
@@ -108,6 +110,8 @@ const runDetail: TestRunDetail = {
       question: "How do I reset my password?",
       expectation: "answer",
       expectedUrl: "https://wiki.example.org/pw",
+      headline: null,
+      mentioned: false,
       passed: false,
       failure: "The agent found no answer",
       outcome: "no_answer",
@@ -325,6 +329,26 @@ describe("pages", () => {
     expect(await screen.findByRole("button", { name: /Running 12 of 207…/ })).toBeDisabled();
     expect(writes).toEqual([`POST /agents/${AGENT_ID}/test-runs`]);
     expect(screen.getByText("12 of 207")).toBeInTheDocument();
+  });
+
+  it("reports a short run that finished before the page saw it running", async () => {
+    const quick: TestRun = {
+      ...run,
+      id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      total: 1,
+      done: 1,
+      passed: 0,
+      previousPassed: null,
+    };
+    onWrite = () => {
+      runs = [quick, ...runs];
+      return { status: 202, body: { ...quick, status: "running", done: 0 } };
+    };
+    renderAt(`/agents/${AGENT_ID}?tab=test`);
+    const button = await screen.findByRole("button", { name: "Run all" });
+    await waitFor(() => expect(button).toBeEnabled());
+    await userEvent.click(button);
+    expect(await screen.findByText("0 passed, 1 failed")).toBeInTheDocument();
   });
 
   it("opens a conversation from the address", async () => {

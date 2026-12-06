@@ -97,7 +97,8 @@ the expected page was found and cited; no answers) to compare runs later.
 the command's process, and scheduled runs in the bot (`bot/scheduled-tests.ts`):
 every hour, the bot starts the runs that are due, one agent after the other,
 and posts each result to the alert channel. One run per agent at a time (a
-unique index). A run whose counts stopped for 15 minutes, because its process
+unique index); a scheduled run checks again under the agent's row lock that
+it is still due, so two bot processes don't both run it. A run whose counts stopped for 15 minutes, because its process
 stopped (a deploy, for example), shows as interrupted, and the schedule runs it
 again at the next check; a run that could not start (no model) waits for the
 next due time.
