@@ -7,7 +7,7 @@ import { auditLog, testRuns } from "../db/schema";
 import { createUser, request, resetDatabase } from "../test/helpers";
 import { setLlmClientFactoryForTests, type LlmClient } from "../llm";
 import { runDueTests } from "../bot/scheduled-tests";
-import { settledTestRuns } from "./test-runs";
+import { settledTestRuns, startTestRun } from "./test-runs";
 
 vi.mock("../auth/resolve", async () => {
   const { eq: equals } = await import("drizzle-orm");
@@ -286,6 +286,21 @@ describe("test runs", () => {
       null,
       null,
     ]);
+  });
+
+  it("ends a run quietly when its agent is deleted meanwhile", async () => {
+    const { admin, id } = await setup();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    answer = async () => {
+      await gate;
+      return { status: "answered", answer: "Floor 2.", citedRefs: ["S1"] };
+    };
+    const { finished } = await startTestRun(getDb(), id, "manual");
+    expect((await request("DELETE", `/api/v1/agents/${id}`, { userId: admin.id })).status).toBe(200);
+    release();
+    expect(await finished).toMatchObject({ status: "interrupted", done: 0 });
+    expect(await getDb().select().from(testRuns)).toEqual([]);
   });
 
   it("shows a run whose process stopped as interrupted", async () => {

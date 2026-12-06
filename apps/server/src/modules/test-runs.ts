@@ -175,6 +175,13 @@ export async function startTestRun(
           // running: the counts' row lock keeps it from being marked interrupted
           // in between. Increments: the four tests finish in any order.
           const test = await db.transaction(async (tx) => {
+            // The agent first, as its deletion does (agent, saved tests, runs): no deadlock.
+            const [agent] = await tx
+              .select({ id: agents.id })
+              .from(agents)
+              .where(eq(agents.id, agentId))
+              .for("key share");
+            if (!agent) return null;
             const [counted] = await tx
               .update(testRuns)
               .set({
@@ -218,9 +225,9 @@ export async function startTestRun(
           .where(owned)
           .returning();
     if (row) return toRun(row);
-    // Marked interrupted meanwhile: it stays so.
+    // Marked interrupted meanwhile: it stays so. Gone with its deleted agent: interrupted too.
     const [current] = await db.select().from(testRuns).where(eq(testRuns.id, created.id));
-    return toRun(current!);
+    return current ? toRun(current) : { ...toRun(created), status: "interrupted" as const };
   })();
   return { run: toRun(created), finished };
 }

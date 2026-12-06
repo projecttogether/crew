@@ -383,9 +383,9 @@ export function SavedTests(props: {
   const latest = runs.data?.items[0];
   const running = latest?.status === "running";
 
-  // A run that finished since the last look (also one started by the schedule
-  // or the command line between two looks) changed the tests' results; the
-  // outcome is shown for a run started here or seen going.
+  // A finished run not seen before (also one started by the schedule or the
+  // command line, and one that finished while the page loaded) may have changed
+  // the tests' results; the outcome is shown for a run started here or seen going.
   const watched = useRef<string | null>(null);
   const seen = useRef<string | null>(null);
   useEffect(() => {
@@ -397,9 +397,7 @@ export function SavedTests(props: {
       watched.current = latest.id;
       return;
     }
-    if (before !== null && before !== key) {
-      void client.invalidateQueries({ queryKey: agentKeys.tests(props.agentId) });
-    }
+    if (before !== key) void client.invalidateQueries({ queryKey: agentKeys.tests(props.agentId) });
     if (watched.current !== latest.id) return;
     watched.current = null;
     if (latest.status !== "done") toast.error(latest.error ?? t("runInterrupted"));
