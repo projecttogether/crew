@@ -703,7 +703,7 @@ describe("cli tests run", () => {
         passed: true,
         outcome: "answered",
         sourcesFound: 1,
-        foundPages: ["https://it.example.org/printers#floor"],
+        foundPages: ["https://it.example.org/printers"],
         citedPages: ["https://it.example.org/printers"],
         expectedPageFound: true,
         expectedPageCited: true,

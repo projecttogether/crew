@@ -1,4 +1,5 @@
 import { testCaseSchema, type TestCase, type TestExpectation } from "@support-agent/shared/api/agents";
+import { pageOf } from "../agent/reply";
 import { AppError } from "../http/errors";
 import { getDb } from "../db/client";
 import { entityId } from "../http/json";
@@ -52,7 +53,7 @@ function rowOf(
     reason: result.reason,
     searchQueries: result.searchQueries,
     sourcesFound: result.sourcesFound,
-    foundPages: unique(result.sources.map((source) => source.url)),
+    foundPages: unique(result.sources.map((source) => source.url && pageOf(source.url))),
     citedPages: run.shownPages,
     expectedPageFound: run.expectedPageFound,
     expectedPageCited: run.expectedPageCited,

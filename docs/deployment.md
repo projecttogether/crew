@@ -298,6 +298,7 @@ change to the search or the instructions.
 Optional: `expectedUrl` (the answer must cite that page), `headline` (the
 question is the poster's reply under that topic-only message) and
 `mentioned: true`. Other fields, such as a generator's notes, are ignored.
+Stdin takes up to 512 KiB, about 1,000 such tests.
 
 ```sh
 docker compose run --rm -T migrate cli tests run --agent <id> --stdin < tests.jsonl
