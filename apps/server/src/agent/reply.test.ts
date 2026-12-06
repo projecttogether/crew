@@ -95,6 +95,15 @@ describe("replyFor", () => {
     ).toBe(
       "See <https://it.example.org/proton-pass|Proton Pass>.\n\n:page_facing_up: <https://it.example.org/zoom#accounts|Zoom>",
     );
+    // The query string is part of the page; a slash at the end of a query value too.
+    const pages = [
+      passage("S1", "Page", "https://it.example.org/page?lang=en"),
+      passage("S2", "Page", "https://it.example.org/page/?lang=en#setup"),
+      passage("S3", "Other", "https://it.example.org/page?lang=de"),
+    ];
+    expect(replyFor(answered("Done.", pages, ["S1", "S2", "S3"]), agent, null)?.text).toBe(
+      "Done.\n\n:page_facing_up: <https://it.example.org/page?lang=en|Page> · <https://it.example.org/page?lang=de|Other>",
+    );
   });
 
   it("posts the escalation message escaped, with auto-linking, when nothing answers", () => {

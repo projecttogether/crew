@@ -75,6 +75,7 @@ function result(overrides: Partial<PipelineResult> = {}): PipelineResult {
         text: "x",
       },
     ],
+    sourcesFound: 1,
     citedRefs: ["S1"],
     answer: "Use the printer on floor 2.",
     provider: "Main",

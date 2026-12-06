@@ -62,9 +62,16 @@ function linkableUrls(sources: { url: string | null; text: string }[], instructi
   return [...urls, ...urlsIn(instructions)];
 }
 
-/** A URL's page, for comparing: without its `#section` and trailing slashes. */
+/** A URL's page, for comparing: without its `#section` and the trailing slashes of its path. */
 export function pageOf(url: string): string {
-  return url.replace(/#.*$/s, "").replace(/\/+$/, "");
+  try {
+    const parsed = new URL(url);
+    parsed.hash = "";
+    parsed.pathname = parsed.pathname.replace(/\/+$/, "");
+    return parsed.toString();
+  } catch {
+    return url.replace(/#.*$/s, "").replace(/\/+$/, "");
+  }
 }
 
 /** The pages a rendered answer links to (`<url|label>`). */

@@ -67,6 +67,8 @@ export type PipelineResult = {
   reason: string | null;
   searchQueries: string[];
   sources: RetrievedSource[];
+  /** Passages the search found; null when no search ran (no sources, or it failed). */
+  sourcesFound: number | null;
   citedRefs: string[];
   /** The model's answer in Markdown when the outcome is "answered"; `replyFor` renders the Slack text. */
   answer: string | null;
@@ -213,6 +215,7 @@ export async function runPipeline(input: PipelineInput): Promise<PipelineResult>
     reason: null,
     searchQueries: [],
     sources: [],
+    sourcesFound: null,
     citedRefs: [],
     answer: null,
     provider: null,
@@ -259,6 +262,7 @@ export async function runPipeline(input: PipelineInput): Promise<PipelineResult>
     result.searchQueries = queries.length > 0 ? queries : [input.question.slice(0, 500)];
     stepStarted = performance.now();
     result.sources = await search(input.agent.sources, result.searchQueries);
+    if (input.agent.sources.length > 0) result.sourcesFound = result.sources.length;
     result.timings.searchMs = Math.round(performance.now() - stepStarted);
 
     stepStarted = performance.now();

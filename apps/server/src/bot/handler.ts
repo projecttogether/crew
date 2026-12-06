@@ -105,9 +105,10 @@ export async function shouldConsider(
         or(eq(exchanges.threadTs, event.thread_ts!), eq(exchanges.messageTs, event.thread_ts!)),
       ),
     );
+  const answered = rows.filter((row) => row.outcome === "answered");
+  if (answered.length > 0 && !agent.followUpsInThreads) return no;
   // Follow-ups come from the people the agent answered here; colleagues' replies are for people.
-  if (rows.some((row) => row.outcome === "answered" && row.slackUserId === event.user)) {
-    if (!agent.followUpsInThreads) return no;
+  if (answered.some((row) => row.slackUserId === event.user)) {
     // Replies addressed to someone else are for people.
     if (mentions.some((id) => id !== botUserId)) return no;
     return { ...no, consider: true };
@@ -348,7 +349,7 @@ async function recordResult(
       searchQueries: sql`case when ${exchanges.textRemovedAt} is null
         then ${JSON.stringify(keepText ? (result?.searchQueries ?? []) : [])}::jsonb else '[]'::jsonb end`,
       sources: cited.map((source) => ({ title: source.title, url: source.url })),
-      sourcesFound: result && result.searchQueries.length > 0 ? result.sources.length : null,
+      sourcesFound: result?.sourcesFound ?? null,
       provider: result?.provider ?? null,
       model: result?.model ?? null,
       usedFallback: result?.usedFallback ?? false,
