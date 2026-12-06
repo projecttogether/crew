@@ -182,6 +182,7 @@ export const messages = defineMessages({
     expectAnswerUrl: "Should answer, citing {url}",
     expectSilent: "Should stay silent",
     expectHeadline: "Should wait for the request",
+    expectHandoff: "Should leave it to a person",
     passed: "Passed",
     failed: "Failed",
     notRun: "Not run yet",
@@ -200,6 +201,9 @@ export const messages = defineMessages({
     expectation_headline: "Should wait for the request",
     expectationHint_headline:
       "The message only names a topic: the agent waits for the request in the thread (after its headline message, if set).",
+    expectation_handoff: "Should leave it to a person",
+    expectationHint_handoff:
+      "The pages don't cover it or only a person can do it: the agent doesn't answer (it posts its escalation message, if set).",
     expectedUrl: "Must cite this URL",
     expectedUrlHint: "Optional: the answer must link to this page.",
     actionsFor: "Actions for this test",
@@ -390,6 +394,7 @@ export const messages = defineMessages({
     expectAnswerUrl: "Soll antworten und {url} zitieren",
     expectSilent: "Soll schweigen",
     expectHeadline: "Soll auf die Anfrage warten",
+    expectHandoff: "Soll es einer Person überlassen",
     passed: "Bestanden",
     failed: "Fehlgeschlagen",
     notRun: "Noch nicht ausgeführt",
@@ -408,6 +413,9 @@ export const messages = defineMessages({
     expectation_headline: "Soll auf die Anfrage warten",
     expectationHint_headline:
       "Die Nachricht nennt nur ein Thema: Der Agent wartet im Thread auf die Anfrage (nach seiner Nachricht unter Überschriften, falls gesetzt).",
+    expectation_handoff: "Soll es einer Person überlassen",
+    expectationHint_handoff:
+      "Die Seiten decken es nicht ab oder nur eine Person kann es erledigen: Der Agent antwortet nicht (er postet seine Eskalationsnachricht, falls gesetzt).",
     expectedUrl: "Muss diese URL zitieren",
     expectedUrlHint: "Optional: Die Antwort muss auf diese Seite verlinken.",
     actionsFor: "Aktionen für diesen Test",

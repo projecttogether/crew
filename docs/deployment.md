@@ -265,7 +265,8 @@ docker compose run --rm -T migrate cli settings show agents --id <id> \
 Then test it: `cli settings test slack`,
 `cli settings test providers --id <id> --model claude-sonnet-5-5`, or
 `cli settings test knowledge-sources --id <id> --query "reset my password"`.
-Agent tests and the test console stay in the admin interface.
+The test console stays in the admin interface; agent tests also run from the
+command line (below).
 
 An AI with access to the server sets a key this way: it receives the secret
 as a file, pipes the body into `cli settings apply`, runs
@@ -278,6 +279,41 @@ jq -n --rawfile key anthropic-key '{name: "Anthropic", kind: "anthropic", apiKey
 docker compose run --rm -T migrate cli settings test providers --id <id> --model claude-sonnet-5-5
 rm anthropic-key
 ```
+
+### Tests from the command line
+
+`cli tests run --agent <id>` runs the agent's saved tests, as **Run all** on
+its Test tab does, and saves the results. With `--stdin`, it runs tests from
+stdin instead, one JSON object per line, and saves nothing: a larger set,
+such as one a model wrote from the knowledge pages, run before and after a
+change to the search or the instructions.
+
+```json
+{"question": "Where is the printer on floor 2?", "expectation": "answer", "expectedUrl": "https://it.example.org/printers"}
+{"question": "My screen is broken", "expectation": "handoff"}
+{"question": "It prints only blank pages", "expectation": "answer", "headline": "Printer question"}
+```
+
+`expectation` is `answer`, `silent`, `headline` or `handoff`, as on the page.
+Optional: `expectedUrl` (the answer must cite that page), `headline` (the
+question is the poster's reply under that topic-only message) and
+`mentioned: true`. Other fields, such as a generator's notes, are ignored.
+Stdin takes up to 512 KiB, about 1,000 such tests.
+
+```sh
+docker compose run --rm -T migrate cli tests run --agent <id> --stdin < tests.jsonl
+```
+
+Four tests run at a time with the agent's models, so they cost tokens as
+answers in Slack do. Progress goes to stderr. The output lists the failed
+tests, then the counts: passed per expectation, the outcomes, and, for tests
+with an expected URL, how often that page was among the passages the model
+got (of the tests where a search ran) and how often the answer cited or linked
+it. Not found points to the search or the pages; found but not cited points to
+the answer. A question under a headline that also mentions the bot runs as a
+message of its own, as in Slack. `--json` prints every test with its outcome,
+reason, search queries, found and cited pages, answer, time and tokens.
+Failed tests are not an error: the exit code is 0.
 
 ## Sign-in
 

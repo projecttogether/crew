@@ -204,9 +204,14 @@ export const previewResultSchema = z.object({
 });
 export type PreviewResult = z.infer<typeof previewResultSchema>;
 
-/** headline: the agent takes the question for a headline and waits for the request. */
-export const TEST_EXPECTATIONS = ["answer", "silent", "headline"] as const;
+/**
+ * headline: the agent takes the question for a headline and waits for the
+ * request. handoff: the agent leaves it to a person (no answer: the
+ * escalation message, or nothing).
+ */
+export const TEST_EXPECTATIONS = ["answer", "silent", "headline", "handoff"] as const;
 export const testExpectationSchema = z.enum(TEST_EXPECTATIONS);
+export type TestExpectation = z.infer<typeof testExpectationSchema>;
 
 export const agentTestSchema = z.object({
   id: idSchema,
@@ -241,3 +246,18 @@ export const testRunResultSchema = z.object({
   tests: z.array(agentTestSchema),
 });
 export type TestRunResult = z.infer<typeof testRunResultSchema>;
+
+/**
+ * A test that is run without being saved (`cli tests run --stdin`, one JSON
+ * object per line). Other fields, such as a generator's notes, are ignored.
+ */
+export const testCaseSchema = z.object({
+  question: z.string().trim().min(1).max(4000),
+  expectation: testExpectationSchema,
+  expectedUrl: z.url().max(1000).nullish(),
+  /** A topic-only message by the same person: the question is their reply under it. */
+  headline: z.string().trim().min(1).max(4000).nullish(),
+  /** The question mentions the bot. */
+  mentioned: z.boolean().default(false),
+});
+export type TestCase = z.infer<typeof testCaseSchema>;

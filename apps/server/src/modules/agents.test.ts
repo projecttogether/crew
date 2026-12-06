@@ -27,6 +27,23 @@ describe("judge", () => {
     });
   });
 
+  it("passes a handoff test when the agent doesn't answer", () => {
+    const handoff = { expectation: "handoff", expectedUrl: null };
+    expect(judge(handoff, run("no_answer", "Ask the IT team in #it."))).toEqual({
+      passed: true,
+      failure: null,
+    });
+    expect(judge(handoff, run("silent", null))).toEqual({ passed: true, failure: null });
+    expect(judge(handoff, run("answered", "Restart it."))).toEqual({
+      passed: false,
+      failure: "The agent answered",
+    });
+    expect(judge(handoff, run("headline", null))).toEqual({
+      passed: false,
+      failure: "The agent took the message for a headline and waits for the request",
+    });
+  });
+
   it("passes an expected URL cited as a section of the page", () => {
     const answer = { expectation: "answer", expectedUrl: "https://it.example.org/zoom" };
     const cited = (url: string) => ({
@@ -38,6 +55,22 @@ describe("judge", () => {
       passed: true,
       failure: null,
     });
+    // A link in the answer's text shows the page too, cited or not.
+    expect(
+      judge(answer, {
+        ...run("answered", "See <https://it.example.org/zoom#accounts|Zoom accounts>."),
+        sources: [
+          {
+            ref: "S1",
+            knowledgeSourceName: "KB",
+            title: "Zoom",
+            url: "https://it.example.org/zoom",
+            section: null,
+            text: "x",
+          },
+        ],
+      }),
+    ).toEqual({ passed: true, failure: null });
     expect(judge(answer, cited("https://it.example.org/zoom-rooms"))).toEqual({
       passed: false,
       failure: "The answer did not cite https://it.example.org/zoom",

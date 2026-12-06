@@ -65,7 +65,7 @@ const USAGE = "cli settings list|show|apply|remove|test <name> [--id <id>]";
 const json = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
 
 /** The options of a command. Messages never repeat what was typed: it could be a secret. */
-function parse(args: string[], options: ParseArgsOptionsConfig, usage: string): OptionValues {
+export function parse(args: string[], options: ParseArgsOptionsConfig, usage: string): OptionValues {
   let parsed: ReturnType<typeof parseArgs>;
   try {
     parsed = parseArgs({ args, options, strict: true, allowPositionals: true });

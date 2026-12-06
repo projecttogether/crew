@@ -12,7 +12,7 @@ import { CONFIG_CHANNEL } from "../core/config-events";
 import { encryptSecret } from "../core/crypto";
 import { putStoredSlack, storedSlackSchema } from "../core/settings";
 import { getDb } from "../db/client";
-import { auditLog, knowledgeSources, providers, settings } from "../db/schema";
+import { agentTests, auditLog, knowledgeSources, providers, settings } from "../db/schema";
 import { setLlmClientFactoryForTests, type LlmClient } from "../llm";
 import { clearTokenCacheForTests } from "../knowledge/search-api";
 import { logger } from "../logger";
@@ -604,6 +604,174 @@ describe("cli settings … agents", () => {
     expect((await auditEntries("agent.deleted"))[0]).toMatchObject({
       summary: 'Deleted agent "Helpdesk" (cli settings remove agents)',
     });
+  });
+});
+
+describe("cli tests run", () => {
+  /** A provider, a search API source and an agent; the model answers from the search's first passage. */
+  async function testAgent() {
+    const requests: string[] = [];
+    setLlmClientFactoryForTests((): LlmClient => ({
+      async chatJson(request) {
+        const text = JSON.stringify(request.messages);
+        requests.push(text);
+        if (request.schemaName === "triage") {
+          const thanks = text.includes("Thanks");
+          return {
+            text: JSON.stringify({
+              respond: !thanks,
+              reason: thanks ? "Only thanks" : "A question",
+              searchQueries: thanks ? [] : ["printer"],
+            }),
+            inputTokens: 10,
+            outputTokens: 2,
+            refused: false,
+          };
+        }
+        const broken = text.includes("screen is broken");
+        return {
+          text: JSON.stringify(
+            broken
+              ? { status: "no_answer", answer: "", citedRefs: [] }
+              : { status: "answered", answer: "Floor 2.", citedRefs: ["S1"] },
+          ),
+          inputTokens: 20,
+          outputTokens: 3,
+          refused: false,
+        };
+      },
+      async listModels() {
+        return [];
+      },
+    }));
+    stubFetch({
+      "https://search.example.org/search": () =>
+        Response.json({
+          results: [{ title: "Printers", url: "https://it.example.org/printers#floor", text: "Floor 2" }],
+        }),
+    });
+    const provider = (
+      await cli(["settings", "apply", "providers"], { name: "OpenAI", kind: "openai", apiKey: API_KEY })
+    ).json();
+    const source = (
+      await cli(["settings", "apply", "knowledge-sources"], {
+        name: "IT handbook",
+        kind: "search_api",
+        config: DEFAULT_SEARCH_API_CONFIG,
+        secret: SEARCH_TOKEN,
+      })
+    ).json();
+    const agent = (
+      await cli(
+        ["settings", "apply", "agents"],
+        agentBody({ providerId: provider.id, model: "small-model", knowledgeSourceIds: [source.id] }),
+      )
+    ).json();
+    return { agent, requests };
+  }
+
+  it("runs tests from stdin without saving them, with where the expected page was", async () => {
+    const { agent, requests } = await testAgent();
+    const stdin = [
+      JSON.stringify({
+        question: "Where is the printer?",
+        expectation: "answer",
+        expectedUrl: "https://it.example.org/printers/",
+        note: "A generator's note is ignored",
+      }),
+      JSON.stringify({ question: "My screen is broken", expectation: "handoff" }),
+      "",
+      JSON.stringify({
+        question: "It prints nothing",
+        expectation: "answer",
+        expectedUrl: "https://it.example.org/vpn",
+        headline: "Printer question",
+      }),
+      JSON.stringify({
+        question: "Thanks, the printer works",
+        expectation: "answer",
+        expectedUrl: "https://it.example.org/printers",
+      }),
+    ].join("\n");
+    const run = await cli(["tests", "run", "--agent", agent.id, "--stdin", "--json"], stdin);
+    expect(run.code).toBe(0);
+    expect(run.stderr).toContain("4/4 ");
+    expect(run.json()).toMatchObject([
+      {
+        line: 1,
+        expectation: "answer",
+        passed: true,
+        outcome: "answered",
+        sourcesFound: 1,
+        foundPages: ["https://it.example.org/printers"],
+        citedPages: ["https://it.example.org/printers"],
+        expectedPageFound: true,
+        expectedPageCited: true,
+        inputTokens: 30,
+      },
+      { line: 2, expectation: "handoff", passed: true, outcome: "no_answer", expectedPageFound: null },
+      {
+        line: 4,
+        passed: false,
+        failure: "The answer did not cite https://it.example.org/vpn",
+        expectedPageFound: false,
+        expectedPageCited: false,
+      },
+      // No search ran: not counted as a search that missed the page.
+      { line: 5, passed: false, outcome: "silent", sourcesFound: null, expectedPageFound: null },
+    ]);
+    // The reply under a headline reaches the model with the headline before it.
+    expect(
+      requests.some((text) => text.includes("Printer question") && text.includes("It prints nothing")),
+    ).toBe(true);
+    expect(await getDb().select().from(agentTests)).toEqual([]);
+
+    const summary = await cli(["tests", "run", "--agent", agent.id, "--stdin"], stdin);
+    expect(summary.stdout).toContain("FAILED line 4 (answer): It prints nothing\n");
+    expect(summary.stdout).toContain("4 tests: 2 passed, 2 failed (50 % passed)\n");
+    expect(summary.stdout).toContain("By expectation: answer 1/3 · handoff 1/1\n");
+    expect(summary.stdout).toContain(
+      "Expected page (3 tests): found in 1 of 2 searches (50 %), cited 1 (33 %); no search in 1\n",
+    );
+  });
+
+  it("runs the saved tests as the page's Run all does and saves the results", async () => {
+    const { agent } = await testAgent();
+    expect(await cli(["tests", "run", "--agent", agent.id])).toMatchObject({
+      code: 1,
+      stderr: "The agent has no saved tests\n",
+    });
+    await getDb()
+      .insert(agentTests)
+      .values([
+        { agentId: agent.id, question: "Where is the printer?", expectation: "answer", expectedUrl: null },
+        { agentId: agent.id, question: "My screen is broken", expectation: "handoff", expectedUrl: null },
+      ]);
+    const run = await cli(["tests", "run", "--agent", agent.id]);
+    expect(run.code).toBe(0);
+    expect(run.stdout).toContain("2 tests: 2 passed, 0 failed (100 % passed)\n");
+    const saved = await getDb().select().from(agentTests);
+    expect(saved.map((test) => [test.expectation, test.lastPassed, test.lastOutcome]).sort()).toEqual([
+      ["answer", true, "answered"],
+      ["handoff", true, "no_answer"],
+    ]);
+  });
+
+  it("refuses a line that is not a test, without repeating it", async () => {
+    const { agent } = await testAgent();
+    const lines = [
+      JSON.stringify({ question: "Fine", expectation: "answer" }),
+      '{"question": "x-secret-7", "expectation": "maybe"}',
+    ];
+    const run = await cli(["tests", "run", "--agent", agent.id, "--stdin"], lines.join("\n"));
+    expect(run.code).toBe(2);
+    expect(run.stderr).toContain("Line 2 is not a test: check expectation.\n");
+    expect(run.stderr).not.toContain("x-secret-7");
+    expect((await cli(["tests", "run", "--agent", agent.id, "--stdin"], "not json")).stderr).toContain(
+      "Line 1 is not JSON.",
+    );
+    expect((await cli(["tests", "run", "--stdin"], "")).code).toBe(2);
+    expect((await cli(["tests", "list", "--agent", agent.id])).code).toBe(2);
   });
 });
 

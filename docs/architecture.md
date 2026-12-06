@@ -86,8 +86,8 @@ status are tables.
 8. **Update the exchange** with outcome, sources, model and tokens before
    posting (step 7), and with the reply's timestamp and the timing after it.
 
-The test console and saved tests run steps 4 to 7 through the same code
-(`runPipeline`, then `replyFor`), without Slack.
+The test console, saved tests and `cli tests run` run steps 4 to 7 through
+the same code (`runPipeline`, then `replyFor`), without Slack.
 
 ## Models
 
