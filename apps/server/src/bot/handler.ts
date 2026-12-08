@@ -1,4 +1,4 @@
-import { and, eq, gt, inArray, lt, or, sql } from "drizzle-orm";
+import { and, eq, gt, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import type { Db, DbOrTx } from "../db/client";
 import { exchanges, issueDrafts } from "../db/schema";
 import { cleanSlackText } from "../agent/slack-format";
@@ -377,10 +377,12 @@ async function postDraft(
     username: agent.displayName,
     iconUrl: agent.iconUrl,
   });
+  // Only where a click has not bound it yet, and without touching updated_at: an early
+  // click's attempt (status + updated_at) must still hold when its issue is created.
   await deps.db
     .update(issueDrafts)
-    .set({ messageTs: ts, updatedAt: sql`now()` })
-    .where(eq(issueDrafts.id, draft.id))
+    .set({ messageTs: ts })
+    .where(and(eq(issueDrafts.id, draft.id), isNull(issueDrafts.messageTs)))
     .catch((error: unknown) =>
       logger.warn({ err: error, agentId: agent.id }, "could not record the draft message"),
     );

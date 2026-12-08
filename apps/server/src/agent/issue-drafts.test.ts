@@ -89,6 +89,15 @@ describe("issueFooter", () => {
 });
 
 describe("draftMessage", () => {
+  it("never splits an emoji between two sections", () => {
+    const message = draftMessage(draft({ body: "a" + "😀".repeat(2000) }));
+    const texts = message.blocks
+      .filter((block) => block.type === "section")
+      .map((block) => (block as { text: { text: string } }).text.text);
+    expect(texts.length).toBeGreaterThan(2);
+    for (const text of texts) expect(text.isWellFormed()).toBe(true);
+  });
+
   it("shows an open draft with Create and Cancel", () => {
     const message = draftMessage(draft({ intro: "Here is a draft:" }));
     expect(message.text).toBe("Issue draft (feature request): Export charts as PDF");

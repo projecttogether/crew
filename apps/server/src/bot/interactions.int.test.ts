@@ -352,6 +352,64 @@ describe("handleInteraction", () => {
   });
 });
 
+describe("a click while the draft is being posted", () => {
+  it("still records the issue it creates", async () => {
+    const { slack, createIssue, deps: d } = deps();
+    let finishIssue!: () => void;
+    createIssue.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishIssue = () => resolve({ number: 8, url: "https://github.com/example-org/app/issues/8" });
+        }),
+    );
+    let clicking: Promise<void> | undefined;
+    vi.mocked(slack.port.postMessage).mockImplementationOnce(async () => {
+      const [draft] = await getDb().select().from(issueDrafts);
+      clicking = handleInteraction(d, click(draft!.id));
+      await vi.waitFor(() => expect(createIssue).toHaveBeenCalled());
+      return MESSAGE;
+    });
+    const result: PipelineResult = {
+      outcome: "drafted",
+      reason: null,
+      searchQueries: [],
+      sources: [],
+      sourcesFound: 0,
+      citedRefs: [],
+      answer: null,
+      issue: {
+        repository: "example-org/app",
+        kind: "bug",
+        title: "Fix the PDF export",
+        body: "## Steps to reproduce\n1. Export",
+        canCreate: true,
+      },
+      provider: "Main",
+      model: "m",
+      usedFallback: false,
+      error: null,
+      timings: { triageMs: null, searchMs: 1, answerMs: 1, totalMs: 2 },
+      usage: { inputTokens: 10, outputTokens: 1 },
+    };
+    await handleMessage(
+      { db: getDb(), slack: slack.port, config: () => botConfig(), runPipeline: async () => result },
+      {
+        type: "message",
+        channel: CHANNEL,
+        user: "U0ANNA",
+        text: `<@${BOT}> create an issue`,
+        ts: (Date.now() / 1000).toFixed(6),
+        thread_ts: THREAD,
+      },
+    );
+    finishIssue();
+    await clicking;
+    const [draft] = await getDb().select().from(issueDrafts);
+    expect(draft).toMatchObject({ status: "created", issueNumber: 8, messageTs: MESSAGE });
+    expect(createIssue).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("maintenance", () => {
   it("removes draft texts after the retention period", async () => {
     const old = await insertDraft();

@@ -173,9 +173,12 @@ export type DraftView = {
   errorCode?: string | null;
 };
 
+/** Where to cut `text` at or before `index` without splitting a character made of two code units (an emoji). */
+const cutAt = (text: string, index: number) =>
+  /[\uD800-\uDBFF]/.test(text.charAt(index - 1)) ? index - 1 : index;
 const mrkdwn = (text: string) => ({
   type: "mrkdwn" as const,
-  text: text.length > MAX_SLACK_TEXT ? `${text.slice(0, MAX_SLACK_TEXT - 1)}…` : text,
+  text: text.length > MAX_SLACK_TEXT ? `${text.slice(0, cutAt(text, MAX_SLACK_TEXT - 1))}…` : text,
   verbatim: true,
 });
 const section = (text: string): SlackBlock => ({ type: "section", text: mrkdwn(text) });
@@ -206,7 +209,7 @@ function slackBody(body: string): string[] {
   while (rest.length > MAX_SLACK_TEXT) {
     let end = rest.lastIndexOf("\n", MAX_SLACK_TEXT);
     if (end <= 0) end = rest.lastIndexOf(" ", MAX_SLACK_TEXT);
-    if (end <= 0) end = MAX_SLACK_TEXT;
+    if (end <= 0) end = cutAt(rest, MAX_SLACK_TEXT);
     parts.push(rest.slice(0, end));
     rest = rest.slice(end).replace(/^[\n ]/, "");
   }
