@@ -92,7 +92,10 @@ the same code (`runPipeline`, then `replyFor`), without Slack.
 A run of all saved tests (`modules/test-runs.ts`) gets its `test_runs` row
 first; four tests run at a time, each finished one adds to the row's counts,
 and the end stores every test's verdict (question, outcome, failure, whether
-the expected page was found and cited; no answers) to compare runs later.
+the expected page was found and cited and the evidence found; no answers) to
+compare runs later. An answer test passes when it cites the expected page or
+says every phrase of `mustSay` (`judge` in `modules/agents.ts`); `evidence`
+only counts whether the search gave the model the answer.
 **Run all** runs in the web process in the background, `cli tests run` in
 the command's process, and scheduled runs in the bot (`bot/scheduled-tests.ts`):
 every hour, the bot starts the runs that are due, one agent after the other,

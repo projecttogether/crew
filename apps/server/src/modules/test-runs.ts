@@ -11,7 +11,7 @@ import {
   type TestSchedule,
 } from "@support-agent/shared/api/agents";
 import { getDb, type Db, type DbOrTx, type Tx } from "../db/client";
-import { agents, agentTests, testRuns } from "../db/schema";
+import { agents, agentTests, testRuns, type StoredTestRunItem } from "../db/schema";
 import { audit } from "../core/audit";
 import { notifyConfigChanged } from "../core/config-events";
 import type { Actor } from "../auth/principal";
@@ -44,6 +44,9 @@ function toRun(row: Omit<RunRow, "results">, previousPassed: number | null = nul
     expectedSearched: row.expectedSearched,
     expectedFound: row.expectedFound,
     expectedCited: row.expectedCited,
+    evidenceTotal: row.evidenceTotal,
+    evidenceSearched: row.evidenceSearched,
+    evidenceFound: row.evidenceFound,
     inputTokens: row.inputTokens,
     outputTokens: row.outputTokens,
     startedAt: isoRequired(row.startedAt),
@@ -72,6 +75,8 @@ function itemOf(row: typeof agentTests.$inferSelect, run: CaseRun): TestRunItem 
     question: row.question,
     expectation: row.expectation as TestRunItem["expectation"],
     expectedUrl: row.expectedUrl,
+    mustSay: row.mustSay,
+    evidence: row.evidence,
     headline: row.headline,
     mentioned: row.mentioned,
     passed: run.passed,
@@ -79,18 +84,34 @@ function itemOf(row: typeof agentTests.$inferSelect, run: CaseRun): TestRunItem 
     outcome: run.result.outcome,
     expectedPageFound: run.expectedPageFound,
     expectedPageCited: run.expectedPageCited,
+    evidenceFound: run.evidenceFound,
   };
 }
 
-/** The counts of the expected pages, as `cli tests run` prints them. */
+/** A stored verdict as the API shows it: runs from before phrases and evidence get none. */
+function itemFromStored(item: StoredTestRunItem): TestRunItem {
+  return {
+    ...item,
+    mustSay: item.mustSay ?? [],
+    evidence: item.evidence ?? null,
+    evidenceFound: item.evidenceFound ?? null,
+  };
+}
+
+/** The counts of the expected pages and the evidence, as `cli tests run` prints them. */
 function expectedCounts(items: TestRunItem[]) {
   const withUrl = items.filter((item) => item.expectedPageCited !== null);
   const searched = withUrl.filter((item) => item.expectedPageFound !== null);
+  const withEvidence = items.filter((item) => item.evidence !== null);
+  const evidenceSearched = withEvidence.filter((item) => item.evidenceFound !== null);
   return {
     expectedTotal: withUrl.length,
     expectedSearched: searched.length,
     expectedFound: searched.filter((item) => item.expectedPageFound).length,
     expectedCited: withUrl.filter((item) => item.expectedPageCited).length,
+    evidenceTotal: withEvidence.length,
+    evidenceSearched: evidenceSearched.length,
+    evidenceFound: evidenceSearched.filter((item) => item.evidenceFound).length,
   };
 }
 
@@ -233,9 +254,19 @@ export async function startTestRun(
   return { run: toRun(created), finished };
 }
 
-/** What makes a test the same test across runs: an edited one is a new test. */
+/**
+ * What makes a test the same test across runs: an edited one is a new test.
+ * The evidence does not change the verdict, so it does not count.
+ */
 const definition = (item: TestRunItem) =>
-  JSON.stringify([item.question, item.expectation, item.expectedUrl, item.headline, item.mentioned]);
+  JSON.stringify([
+    item.question,
+    item.expectation,
+    item.expectedUrl,
+    item.mustSay,
+    item.headline,
+    item.mentioned,
+  ]);
 
 /** Tests in both runs, unchanged, whose verdict changed: newly failing first. */
 export function changesBetween(previous: TestRunItem[], current: TestRunItem[]): TestRunItem[] {
@@ -302,11 +333,12 @@ export async function loadTestRun(db: DbOrTx, agentId: string, runId: string): P
     .where(and(eq(testRuns.id, runId), eq(testRuns.agentId, agentId)));
   if (!row) throw notFound("Test run not found");
   const previous = await previousRun(db, row);
+  const results = row.results.map(itemFromStored);
   return {
     ...toRun(row, previous?.passed ?? null),
-    results: row.results,
+    results,
     previous: previous ? toRun(previous) : null,
-    changes: previous ? changesBetween(previous.results, row.results) : [],
+    changes: previous ? changesBetween(previous.results.map(itemFromStored), results) : [],
   };
 }
 

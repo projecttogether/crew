@@ -331,6 +331,8 @@ function toTest(row: typeof agentTests.$inferSelect): AgentTest {
     question: row.question,
     expectation: row.expectation as AgentTest["expectation"],
     expectedUrl: row.expectedUrl,
+    mustSay: row.mustSay,
+    evidence: row.evidence,
     headline: row.headline,
     mentioned: row.mentioned,
     lastRunAt: iso(row.lastRunAt),
@@ -357,9 +359,31 @@ function shownPages(
   return pages;
 }
 
+/**
+ * Text as a check compares it: a Slack link as its label and URL, without
+ * formatting marks and Slack's escapes, lower case, single spaces.
+ */
+export function comparable(text: string): string {
+  return text
+    .replace(/<([^|>\s]+)\|([^>]*)>/g, "$2 $1")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&amp;/g, "&")
+    .replace(/[*_`~]/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+}
+
+/** The phrases an answer does not say. */
+export function unsaid(mustSay: string[], text: string | null): string[] {
+  const said = comparable(text ?? "");
+  return mustSay.filter((phrase) => !said.includes(comparable(phrase)));
+}
+
 /** Whether a run meets the test's expectation, and why not. */
 export function judge(
-  test: { expectation: string; expectedUrl: string | null },
+  test: { expectation: string; expectedUrl: string | null; mustSay?: string[] },
   result: Pick<PipelineResult, "outcome" | "reason" | "error" | "sources" | "citedRefs"> & {
     /** What the agent would post, or null. */
     slackText: string | null;
@@ -396,9 +420,17 @@ export function judge(
   if (result.outcome === "headline")
     return { passed: false, failure: "The agent took the message for a headline and waits for the request" };
   if (result.outcome === "no_answer") return { passed: false, failure: "The agent found no answer" };
-  if (test.expectedUrl && !shownPages(result, result.slackText).has(pageOf(test.expectedUrl))) {
-    return { passed: false, failure: `The answer did not cite ${test.expectedUrl}` };
+  // The expected page or the phrases: either shows the answer has the facts.
+  const mustSay = test.mustSay ?? [];
+  const cited = test.expectedUrl ? shownPages(result, result.slackText).has(pageOf(test.expectedUrl)) : false;
+  const missing = unsaid(mustSay, result.slackText);
+  if (cited || (mustSay.length > 0 && missing.length === 0)) return { passed: true, failure: null };
+  const notSaid = missing.map((phrase) => `"${phrase}"`).join(", ");
+  if (test.expectedUrl && mustSay.length > 0) {
+    return { passed: false, failure: `The answer did not cite ${test.expectedUrl} or say ${notSaid}` };
   }
+  if (test.expectedUrl) return { passed: false, failure: `The answer did not cite ${test.expectedUrl}` };
+  if (mustSay.length > 0) return { passed: false, failure: `The answer did not say ${notSaid}` };
   return { passed: true, failure: null };
 }
 
@@ -417,6 +449,11 @@ export type CaseRun = {
    */
   expectedPageFound: boolean | null;
   expectedPageCited: boolean | null;
+  /**
+   * With evidence: whether a passage the model got contains it (null when no
+   * search ran). Apart from the model's answer, it shows what the search gave.
+   */
+  evidenceFound: boolean | null;
 };
 
 /**
@@ -427,6 +464,8 @@ export async function runCase(
   runtime: AgentRuntime,
   test: Pick<TestCase, "question" | "expectation" | "headline"> & {
     expectedUrl?: string | null;
+    mustSay?: string[];
+    evidence?: string | null;
     mentioned?: boolean;
   },
 ): Promise<CaseRun> {
@@ -442,7 +481,11 @@ export async function runCase(
   // Tests keep errors without text, unlike the test console.
   const slackText = replyFor(result, runtime, null)?.text ?? null;
   const expectedUrl = test.expectedUrl ?? null;
-  const verdict = judge({ expectation: test.expectation, expectedUrl }, { ...result, slackText });
+  const evidence = test.evidence ? comparable(test.evidence) : null;
+  const verdict = judge(
+    { expectation: test.expectation, expectedUrl, mustSay: test.mustSay ?? [] },
+    { ...result, slackText },
+  );
   return {
     result,
     slackText,
@@ -453,6 +496,10 @@ export async function runCase(
         ? result.sources.some((source) => source.url !== null && samePage(source.url, expectedUrl))
         : null,
     expectedPageCited: expectedUrl ? shownPages(result, slackText).has(pageOf(expectedUrl)) : null,
+    evidenceFound:
+      evidence && result.sourcesFound !== null
+        ? result.sources.some((source) => comparable(source.text).includes(evidence))
+        : null,
   };
 }
 
@@ -482,6 +529,8 @@ export function caseOf(row: TestRow) {
     question: row.question,
     expectation: row.expectation as TestCase["expectation"],
     expectedUrl: row.expectedUrl,
+    mustSay: row.mustSay,
+    evidence: row.evidence,
     headline: row.headline,
     mentioned: row.mentioned,
   };
@@ -512,6 +561,7 @@ export async function saveTestResult(db: DbOrTx, row: TestRow, run: CaseRun): Pr
         row.expectedUrl === null
           ? isNull(agentTests.expectedUrl)
           : eq(agentTests.expectedUrl, row.expectedUrl),
+        eq(agentTests.mustSay, row.mustSay),
         row.headline === null ? isNull(agentTests.headline) : eq(agentTests.headline, row.headline),
         eq(agentTests.mentioned, row.mentioned),
       ),
@@ -530,12 +580,15 @@ export async function runTest(
   return { test: await saveTestResult(db, row, run), run };
 }
 
-/** A saved test's columns; the URL only counts for "answer". */
+/** A saved test's columns; the URL, the phrases and the evidence only count for "answer". */
 export function testColumns(input: AgentTestInput) {
+  const answer = input.expectation === "answer";
   return {
     question: input.question,
     expectation: input.expectation,
-    expectedUrl: input.expectation === "answer" ? input.expectedUrl : null,
+    expectedUrl: answer ? input.expectedUrl : null,
+    mustSay: answer ? input.mustSay : [],
+    evidence: answer ? input.evidence : null,
     headline: input.headline,
     mentioned: input.mentioned,
   };

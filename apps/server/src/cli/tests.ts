@@ -15,7 +15,7 @@ import { listTestRuns, setTestSchedule, startTestRun } from "../modules/test-run
 import { UsageError, type CliIo } from "./io";
 import { parse } from "./settings";
 
-const USAGE = `cli tests run --agent <id> [--stdin] [--json]
+const USAGE = `cli tests run --agent <id> [--stdin] [--repeat <1-5>] [--json]
        cli tests import --agent <id>     (tests on stdin)
        cli tests history --agent <id> [--json]
        cli tests schedule --agent <id> [--set off|weekly|monthly]`;
@@ -25,6 +25,8 @@ type TestRow = {
   /** The saved test's ID, or the line on stdin. */
   id: string | null;
   line: number | null;
+  /** The round of `--repeat`, from 1. */
+  round: number;
   question: string;
   expectation: TestExpectation;
   expectedUrl: string | null;
@@ -40,6 +42,8 @@ type TestRow = {
   citedPages: string[];
   expectedPageFound: boolean | null;
   expectedPageCited: boolean | null;
+  /** With evidence: whether a passage the model got contains it; null without evidence or a search. */
+  evidenceFound: boolean | null;
   /** What the agent would post, or null. */
   answer: string | null;
   totalMs: number;
@@ -53,10 +57,12 @@ function rowOf(
   test: { id: string | null; line: number | null; question: string; expectation: TestExpectation },
   expectedUrl: string | null,
   run: CaseRun,
+  round: number,
 ): TestRow {
   const { result } = run;
   return {
     ...test,
+    round,
     expectedUrl,
     passed: run.passed,
     failure: run.failure,
@@ -68,6 +74,7 @@ function rowOf(
     citedPages: run.shownPages,
     expectedPageFound: run.expectedPageFound,
     expectedPageCited: run.expectedPageCited,
+    evidenceFound: run.evidenceFound,
     answer: run.slackText,
     totalMs: result.timings.totalMs,
     inputTokens: result.usage.inputTokens,
@@ -100,19 +107,64 @@ function casesOf(text: string): { line: number; test: TestCase }[] {
 const percent = (part: number, whole: number) =>
   whole === 0 ? "-" : `${Math.round((part / whole) * 100)} %`;
 
+const where = (row: TestRow) => (row.line !== null ? `line ${row.line}` : row.id);
+const shortQuestion = (row: TestRow) =>
+  (row.question.length > 80 ? `${row.question.slice(0, 79)}…` : row.question).replace(/\s+/g, " ");
+
 /** The summary for the terminal: failures, then the counts. */
 function summary(rows: TestRow[]): string {
   const lines: string[] = [];
   for (const row of rows.filter((row) => !row.passed)) {
-    const where = row.line !== null ? `line ${row.line}` : row.id;
-    const question = row.question.length > 80 ? `${row.question.slice(0, 79)}…` : row.question;
-    lines.push(`FAILED ${where} (${row.expectation}): ${question.replace(/\s+/g, " ")}`, `  ${row.failure}`);
+    lines.push(`FAILED ${where(row)} (${row.expectation}): ${shortQuestion(row)}`, `  ${row.failure}`);
   }
   if (lines.length > 0) lines.push("");
   const passed = rows.filter((row) => row.passed).length;
   lines.push(
     `${rows.length} tests: ${passed} passed, ${rows.length - passed} failed (${percent(passed, rows.length)} passed)`,
+    ...counts(rows),
   );
+  return `${lines.join("\n")}\n`;
+}
+
+/**
+ * The summary of `--repeat`: the tests that failed in every round, those
+ * that passed only in some (the model's variance), then each round's result
+ * and the counts over all rounds.
+ */
+function repeatSummary(rounds: TestRow[][]): string {
+  const lines: string[] = [];
+  const [first] = rounds;
+  const byTest = (first ?? []).map((_, index) => rounds.map((round) => round[index]!));
+  const failed = byTest.filter((runs) => runs.every((row) => !row.passed));
+  const unstable = byTest.filter((runs) => runs.some((row) => row.passed) && runs.some((row) => !row.passed));
+  for (const runs of failed) {
+    const row = runs[runs.length - 1]!;
+    lines.push(`FAILED ${where(row)} (${row.expectation}): ${shortQuestion(row)}`, `  ${row.failure}`);
+  }
+  for (const runs of unstable) {
+    const row = runs.find((run) => !run.passed)!;
+    const passed = runs.filter((run) => run.passed).length;
+    lines.push(
+      `UNSTABLE ${where(row)} (${row.expectation}, passed ${passed} of ${runs.length}): ${shortQuestion(row)}`,
+      `  ${row.failure}`,
+    );
+  }
+  if (lines.length > 0) lines.push("");
+  const passedPerRound = rounds.map((round) => round.filter((row) => row.passed).length);
+  const tests = first?.length ?? 0;
+  const mean = passedPerRound.reduce((sum, passed) => sum + passed, 0) / rounds.length;
+  lines.push(
+    `${rounds.length} rounds of ${tests} tests: ${passedPerRound.join(", ")} passed (mean ${mean.toFixed(1)}, ${percent(mean, tests)})`,
+    `In every round: ${byTest.length - failed.length - unstable.length} passed, ${failed.length} failed; ${unstable.length} unstable`,
+    `Over all rounds:`,
+    ...counts(rounds.flat()).map((line) => `  ${line}`),
+  );
+  return `${lines.join("\n")}\n`;
+}
+
+/** The counts: passed per expectation, the outcomes, the expected pages, the evidence, the tokens. */
+function counts(rows: TestRow[]): string[] {
+  const lines: string[] = [];
   const expectations = unique(rows.map((row) => row.expectation));
   lines.push(
     `By expectation: ${expectations
@@ -136,11 +188,18 @@ function summary(rows: TestRow[]): string {
       `Expected page (${withUrl.length} tests): found in ${found} of ${searched.length} searches (${percent(found, searched.length)}), cited ${cited} (${percent(cited, withUrl.length)})${unsearched > 0 ? `; no search in ${unsearched}` : ""}`,
     );
   }
+  const withEvidence = rows.filter((row) => row.evidenceFound !== null);
+  if (withEvidence.length > 0) {
+    const found = withEvidence.filter((row) => row.evidenceFound).length;
+    lines.push(
+      `Evidence: in the passages the model got in ${found} of ${withEvidence.length} searches (${percent(found, withEvidence.length)})`,
+    );
+  }
   const input = rows.reduce((sum, row) => sum + row.inputTokens, 0);
   const output = rows.reduce((sum, row) => sum + row.outputTokens, 0);
   const seconds = rows.reduce((sum, row) => sum + row.totalMs, 0) / rows.length / 1000;
   lines.push(`Tokens: ${input} in, ${output} out · ${seconds.toFixed(1)} s per test`);
-  return `${lines.join("\n")}\n`;
+  return lines;
 }
 
 /** `--agent <id>`, required by every tests command. */
@@ -149,73 +208,122 @@ function agentOf(values: Record<string, unknown>): string {
   return entityId(values.agent);
 }
 
+/** `--repeat`: how many rounds, 1 to 5. */
+function roundsOf(value: unknown): number {
+  if (value === undefined) return 1;
+  const rounds = typeof value === "string" && /^[1-5]$/.test(value) ? Number(value) : NaN;
+  if (Number.isNaN(rounds)) throw new UsageError("--repeat takes a number from 1 to 5.", USAGE);
+  return rounds;
+}
+
 /**
  * `cli tests run`: the agent's saved tests, as the page's "Run all" runs them
  * (the results are saved and the run goes into the history), or tests from
  * stdin, which are not saved: a test set generated from the knowledge pages,
- * run before and after a change. Four tests run at a time. Returns the exit
- * code; failed tests are not an error.
+ * run before and after a change. Four tests run at a time. `--repeat` runs
+ * them in several rounds (saved tests: one stored run each), to tell a change
+ * from the model's variance. Returns the exit code; failed tests are not an
+ * error.
  */
 async function run(args: string[], io: CliIo): Promise<number> {
   const values = parse(
     args,
-    { agent: { type: "string" }, stdin: { type: "boolean" }, json: { type: "boolean" } },
+    {
+      agent: { type: "string" },
+      stdin: { type: "boolean" },
+      repeat: { type: "string" },
+      json: { type: "boolean" },
+    },
     USAGE,
   );
   const agentId = agentOf(values);
+  const repeat = roundsOf(values.repeat);
   const db = getDb();
-  const rows: TestRow[] = [];
+  const rounds: TestRow[][] = [];
+  let done = 0;
   let total = 0;
   const progress = (row: TestRow) => {
-    rows.push(row);
-    io.err(`${rows.length}/${total} ${row.passed ? "passed" : "failed"}\n`);
+    done += 1;
+    io.err(`${done}/${total} ${row.passed ? "passed" : "failed"}\n`);
+  };
+  const print = () => {
+    io.out(
+      values.json
+        ? `${JSON.stringify(rounds.flat(), null, 2)}\n`
+        : rounds.length === 1
+          ? summary(rounds[0]!)
+          : repeatSummary(rounds),
+    );
   };
 
   if (values.stdin) {
     const cases = casesOf(await io.readStdin());
     const runtime = await testRuntime(db, agentId);
-    total = cases.length;
-    const ordered = await inParallel(cases, 4, async ({ line, test }) => {
-      const row = rowOf(
-        { id: null, line, question: test.question, expectation: test.expectation },
-        test.expectedUrl ?? null,
-        await runCase(runtime, test),
+    total = cases.length * repeat;
+    for (let round = 1; round <= repeat; round += 1) {
+      rounds.push(
+        await inParallel(cases, 4, async ({ line, test }) => {
+          const row = rowOf(
+            { id: null, line, question: test.question, expectation: test.expectation },
+            test.expectedUrl ?? null,
+            await runCase(runtime, test),
+            round,
+          );
+          progress(row);
+          return row;
+        }),
       );
-      progress(row);
-      return row;
-    });
-    rows.splice(0, rows.length, ...ordered);
-    io.out(values.json ? `${JSON.stringify(rows, null, 2)}\n` : summary(rows));
+    }
+    print();
     return 0;
   }
 
-  const order: number[] = [];
-  const started = await startTestRun(db, agentId, "cli", {
-    onRun: (index, test, caseRun) => {
-      order.push(index);
-      progress(
-        rowOf(
+  for (let round = 1; round <= repeat; round += 1) {
+    const rows: { row: TestRow; index: number }[] = [];
+    const started = await startTestRun(db, agentId, "cli", {
+      onRun: (index, test, caseRun) => {
+        const row = rowOf(
           { id: test.id, line: null, question: test.question, expectation: test.expectation },
           test.expectedUrl,
           caseRun,
-        ),
-      );
-    },
-  });
-  total = started.run.total;
-  const finished = await started.finished;
-  const sorted = rows.map((row, position) => ({ row, index: order[position]! }));
-  sorted.sort((a, b) => a.index - b.index);
-  const ordered = sorted.map(({ row }) => row);
-  io.out(values.json ? `${JSON.stringify(ordered, null, 2)}\n` : summary(ordered));
-  if (finished.status !== "done") {
-    io.err(`The run did not finish: ${finished.error ?? finished.status}\n`);
-    return 1;
+          round,
+        );
+        rows.push({ row, index });
+        progress(row);
+      },
+    });
+    total = started.run.total * repeat;
+    const finished = await started.finished;
+    rows.sort((a, b) => a.index - b.index);
+    rounds.push(rows.map(({ row }) => row));
+    if (finished.status !== "done") {
+      print();
+      io.err(`The run did not finish: ${finished.error ?? finished.status}\n`);
+      return 1;
+    }
   }
+  print();
   return 0;
 }
 
-/** `cli tests import`: saves the tests on stdin as the agent's saved tests, skipping those it has. */
+/** A test from stdin as a saved test's columns. */
+const columnsOf = (test: TestCase) =>
+  testColumns({
+    question: test.question,
+    expectation: test.expectation,
+    expectedUrl: test.expectedUrl ?? null,
+    mustSay: test.mustSay,
+    evidence: test.evidence ?? null,
+    headline: test.headline ?? null,
+    mentioned: test.mentioned,
+  });
+
+/**
+ * `cli tests import`: saves the tests on stdin as the agent's saved tests.
+ * A test it has (same question and headline) is skipped, or, when only its
+ * phrases or evidence differ, gets those: a set imported before them gains
+ * them without losing its runs.
+ */
 async function importTests(args: string[], io: CliIo): Promise<number> {
   const agentId = agentOf(parse(args, { agent: { type: "string" } }, USAGE));
   const cases = casesOf(await io.readStdin());
@@ -223,31 +331,60 @@ async function importTests(args: string[], io: CliIo): Promise<number> {
   await loadAgent(db, agentId);
   const key = (question: string, headline: string | null | undefined) => `${headline ?? ""}\n${question}`;
   const saved = await db
-    .select({ question: agentTests.question, headline: agentTests.headline })
+    .select({
+      id: agentTests.id,
+      question: agentTests.question,
+      headline: agentTests.headline,
+      expectation: agentTests.expectation,
+      mustSay: agentTests.mustSay,
+      evidence: agentTests.evidence,
+    })
     .from(agentTests)
     .where(eq(agentTests.agentId, agentId));
-  const known = new Set(saved.map((test) => key(test.question, test.headline)));
+  const known = new Map(saved.map((test) => [key(test.question, test.headline), test]));
   const fresh: TestCase[] = [];
+  const changed: { id: string; mustSay: string[]; evidence: string | null }[] = [];
+  const seen = new Set<string>();
   for (const { test } of cases) {
     const id = key(test.question, test.headline);
-    if (known.has(id)) continue;
-    known.add(id);
-    fresh.push(test);
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const existing = known.get(id);
+    if (!existing) {
+      fresh.push(test);
+      continue;
+    }
+    // Phrases and evidence only for "answer", as the saved test keeps them.
+    const columns = columnsOf({ ...test, expectation: existing.expectation as TestCase["expectation"] });
+    if (
+      JSON.stringify([columns.mustSay, columns.evidence]) !==
+      JSON.stringify([existing.mustSay, existing.evidence])
+    ) {
+      changed.push({ id: existing.id, mustSay: columns.mustSay, evidence: columns.evidence });
+    }
   }
   // One at a time, so the saved order (by creation time) follows the lines.
   for (const test of fresh) {
-    await db.insert(agentTests).values({
-      agentId,
-      ...testColumns({
-        question: test.question,
-        expectation: test.expectation,
-        expectedUrl: test.expectedUrl ?? null,
-        headline: test.headline ?? null,
-        mentioned: test.mentioned,
-      }),
-    });
+    await db.insert(agentTests).values({ agentId, ...columnsOf(test) });
   }
-  io.out(`Saved ${fresh.length} tests; ${cases.length - fresh.length} were saved already.\n`);
+  // New phrases can change the verdict: the last result goes, as when the test is edited.
+  for (const test of changed) {
+    await db
+      .update(agentTests)
+      .set({
+        mustSay: test.mustSay,
+        evidence: test.evidence,
+        lastRunAt: null,
+        lastPassed: null,
+        lastOutcome: null,
+        lastAnswer: null,
+        lastFailure: null,
+        updatedAt: new Date(),
+      })
+      .where(eq(agentTests.id, test.id));
+  }
+  const updated = changed.length > 0 ? ` Updated the phrases or evidence of ${changed.length} of them.` : "";
+  io.out(`Saved ${fresh.length} tests; ${cases.length - fresh.length} were saved already.${updated}\n`);
   return 0;
 }
 
@@ -273,7 +410,11 @@ async function history(args: string[], io: CliIo): Promise<number> {
       item.status === "done" && item.expectedTotal > 0
         ? `, expected page found in ${item.expectedFound} of ${item.expectedSearched} searches, cited ${item.expectedCited} of ${item.expectedTotal}`
         : "";
-    lines.push(`${when} UTC  ${item.trigger.padEnd(8)}  ${result}${pages}`);
+    const evidence =
+      item.status === "done" && item.evidenceSearched > 0
+        ? `, evidence found in ${item.evidenceFound} of ${item.evidenceSearched} searches`
+        : "";
+    lines.push(`${when} UTC  ${item.trigger.padEnd(8)}  ${result}${pages}${evidence}`);
   }
   io.out(`${lines.join("\n")}\n`);
   return 0;

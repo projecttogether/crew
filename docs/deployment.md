@@ -290,20 +290,24 @@ search or the instructions.
 
 `cli tests import --agent <id>` saves the tests on stdin, in the same format,
 as the agent's saved tests; a test with the same question and headline as a
-saved one is skipped. Saved, a set such as one a model wrote from the
-knowledge pages runs with **Run all** and the schedule, and its runs are kept
-to compare.
+saved one is skipped, or, when only its `mustSay` or `evidence` differ, gets
+those (and loses its last result). Saved, a set such as one a model wrote
+from the knowledge pages runs with **Run all** and the schedule, and its runs
+are kept to compare.
 
 ```json
-{"question": "Where is the printer on floor 2?", "expectation": "answer", "expectedUrl": "https://it.example.org/printers"}
+{"question": "Where is the printer on floor 2?", "expectation": "answer", "expectedUrl": "https://it.example.org/printers", "mustSay": ["next to the kitchen"], "evidence": "The printer on floor 2 is next to the kitchen."}
 {"question": "My screen is broken", "expectation": "handoff"}
 {"question": "It prints only blank pages", "expectation": "answer", "headline": "Printer question"}
 ```
 
 `expectation` is `answer`, `silent`, `headline` or `handoff`, as on the page.
-Optional: `expectedUrl` (the answer must cite that page), `headline` (the
+Optional: `expectedUrl` (the answer must cite that page), `mustSay` (phrases
+the answer must contain, case and Slack formatting aside; with both, citing
+the page or saying every phrase passes), `evidence` (a sentence of the page
+that answers the question: counted, not judged, see below), `headline` (the
 question is the poster's reply under that topic-only message) and
-`mentioned: true`. Other fields, such as a generator's notes, are ignored.
+`mentioned: true`. `mustSay` and `evidence` apply to `answer` tests only. Other fields, such as a generator's notes, are ignored.
 Stdin takes up to 512 KiB, about 1,000 such tests.
 
 ```sh
@@ -316,10 +320,20 @@ tests, then the counts: passed per expectation, the outcomes, and, for tests
 with an expected URL, how often that page was among the passages the model
 got (of the tests where a search ran) and how often the answer cited or linked
 it. Not found points to the search or the pages; found but not cited points to
-the answer. A question under a headline that also mentions the bot runs as a
-message of its own, as in Slack. `--json` prints every test with its outcome,
-reason, search queries, found and cited pages, answer, time and tokens.
-Failed tests are not an error: the exit code is 0.
+the answer. For tests with `evidence`, it counts how often a passage the model
+got contains that sentence: whether the search gave the model the answer,
+apart from what the model made of it. A question under a headline that also
+mentions the bot runs as a message of its own, as in Slack. `--json` prints
+every test with its outcome, reason, search queries, found and cited pages,
+whether the evidence was found, answer, time and tokens. Failed tests are not
+an error: the exit code is 0.
+
+The model answers a question differently from run to run, so a few tests pass
+in one run and fail in the next. `--repeat <2-5>` runs the tests several
+times (saved tests: one stored run each) and lists the tests that failed in
+every round, those that passed only in some (`UNSTABLE`), each round's count
+and the counts over all rounds: compare means of several rounds before and
+after a change, not two single runs.
 
 ```sh
 docker compose run --rm -T migrate cli tests import --agent <id> < tests.jsonl

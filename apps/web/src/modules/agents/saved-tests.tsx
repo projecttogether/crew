@@ -3,8 +3,10 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Controller, useForm, useWatch } from "react-hook-form";
 import { CircleCheck, CircleX, MoreHorizontal, Pencil, Play, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
+import { z } from "zod";
 import {
   agentTestInputSchema,
+  mustSaySchema,
   TEST_EXPECTATIONS,
   TEST_SCHEDULES,
   type AgentTest,
@@ -68,9 +70,25 @@ type TestFormValues = {
   question: string;
   expectation: AgentTest["expectation"];
   expectedUrl: string;
+  /** One phrase per line. */
+  mustSay: string;
+  evidence: string;
   headline: string;
   mentioned: boolean;
 };
+
+/** The test input, with the phrases as lines of text. */
+const testFormSchema = agentTestInputSchema.extend({
+  mustSay: z
+    .string()
+    .transform((text) =>
+      text
+        .split("\n")
+        .map((line) => line.trim())
+        .filter(Boolean),
+    )
+    .pipe(mustSaySchema),
+});
 
 /** Adds or edits a saved test: a question and the expected behavior. */
 export function TestDialog(props: {
@@ -85,13 +103,15 @@ export function TestDialog(props: {
   const id = useId();
   const save = useSaveAgentTest(props.agentId);
   const source = props.test ?? props.initial;
-  const resolver = useSchemaResolver<TestFormValues, AgentTestInput>(agentTestInputSchema);
+  const resolver = useSchemaResolver<TestFormValues, AgentTestInput>(testFormSchema);
   const form = useForm<TestFormValues, unknown, AgentTestInput>({
     resolver,
     defaultValues: {
       question: source?.question ?? "",
       expectation: source?.expectation ?? "answer",
       expectedUrl: source?.expectedUrl ?? "",
+      mustSay: (source?.mustSay ?? []).join("\n"),
+      evidence: source?.evidence ?? "",
       headline: source?.headline ?? "",
       mentioned: source?.mentioned ?? false,
     },
@@ -101,9 +121,12 @@ export function TestDialog(props: {
 
   const submit = form.handleSubmit(async (input) => {
     try {
+      const answer = input.expectation === "answer";
       await save.mutateAsync({
         ...input,
-        expectedUrl: input.expectation === "answer" ? input.expectedUrl : null,
+        expectedUrl: answer ? input.expectedUrl : null,
+        mustSay: answer ? input.mustSay : [],
+        evidence: answer ? input.evidence : null,
         id: props.test?.id,
       });
       toast.success(t("testSaved"));
@@ -208,6 +231,39 @@ export function TestDialog(props: {
               <FieldError errors={[errors.expectedUrl]} />
             </Field>
           ) : null}
+          {expectation === "answer" ? (
+            <Field data-invalid={errors.mustSay ? true : undefined}>
+              <FieldLabel htmlFor={`${id}-must-say`}>
+                {t("mustSay")} <span className="text-muted-foreground font-normal">({tc("optional")})</span>
+              </FieldLabel>
+              <Textarea
+                id={`${id}-must-say`}
+                rows={2}
+                aria-invalid={errors.mustSay ? true : undefined}
+                aria-describedby={`${id}-must-say-hint`}
+                {...form.register("mustSay")}
+              />
+              <FieldDescription id={`${id}-must-say-hint`}>{t("mustSayHint")}</FieldDescription>
+              <FieldError errors={[errors.mustSay]} />
+            </Field>
+          ) : null}
+          {expectation === "answer" ? (
+            <Field data-invalid={errors.evidence ? true : undefined}>
+              <FieldLabel htmlFor={`${id}-evidence`}>
+                {t("evidence")} <span className="text-muted-foreground font-normal">({tc("optional")})</span>
+              </FieldLabel>
+              <Textarea
+                id={`${id}-evidence`}
+                rows={2}
+                maxLength={2000}
+                aria-invalid={errors.evidence ? true : undefined}
+                aria-describedby={`${id}-evidence-hint`}
+                {...form.register("evidence")}
+              />
+              <FieldDescription id={`${id}-evidence-hint`}>{t("evidenceHint")}</FieldDescription>
+              <FieldError errors={[errors.evidence]} />
+            </Field>
+          ) : null}
           <DialogFooter>
             <Button type="button" variant="outline" onClick={props.onClose}>
               {tc("cancel")}
@@ -221,6 +277,18 @@ export function TestDialog(props: {
       </DialogContent>
     </Dialog>
   );
+}
+
+/** "Should answer", with the expected page and the phrases. */
+function expectAnswer(
+  t: (key: keyof typeof messages.en, params?: Record<string, string | number>) => string,
+  test: AgentTest,
+): string {
+  const phrases = test.mustSay.map((phrase) => `“${phrase}”`).join(", ");
+  if (test.expectedUrl && phrases) return t("expectAnswerUrlOrSay", { url: test.expectedUrl, phrases });
+  if (test.expectedUrl) return t("expectAnswerUrl", { url: test.expectedUrl });
+  if (phrases) return t("expectAnswerSay", { phrases });
+  return t("expectAnswer");
 }
 
 function ResultBadge({ test }: { test: AgentTest }) {
@@ -306,9 +374,7 @@ function TestRow(props: {
             ? t("expectHeadline")
             : test.expectation === "handoff"
               ? t("expectHandoff")
-              : test.expectedUrl
-                ? t("expectAnswerUrl", { url: test.expectedUrl })
-                : t("expectAnswer")}
+              : expectAnswer(t, test)}
       </p>
       <div className="flex flex-wrap items-center gap-2">
         <ResultBadge test={test} />

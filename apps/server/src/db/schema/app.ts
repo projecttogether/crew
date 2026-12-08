@@ -113,6 +113,13 @@ export const agentTests = pgTable(
     /** TestExpectation */
     expectation: text("expectation").notNull(),
     expectedUrl: text("expected_url"),
+    /** Phrases the answer must say; with an expected URL, either is enough. */
+    mustSay: text("must_say")
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
+    /** A sentence of the knowledge that answers the question: runs count whether the model got it. */
+    evidence: text("evidence"),
     /** A topic-only message by the same person: the question is their reply under it. */
     headline: text("headline"),
     /** The question mentions the bot. */
@@ -126,6 +133,10 @@ export const agentTests = pgTable(
   },
   (table) => [index("idx_agent_tests_agent").on(table.agentId)],
 );
+
+/** A stored verdict: runs from before must-say phrases and evidence lack them. */
+export type StoredTestRunItem = Omit<TestRunItem, "mustSay" | "evidence" | "evidenceFound"> &
+  Partial<Pick<TestRunItem, "mustSay" | "evidence" | "evidenceFound">>;
 
 /**
  * One run of all saved tests of an agent: the counts while it runs, each
@@ -152,9 +163,12 @@ export const testRuns = pgTable(
     expectedSearched: integer("expected_searched").notNull().default(0),
     expectedFound: integer("expected_found").notNull().default(0),
     expectedCited: integer("expected_cited").notNull().default(0),
+    evidenceTotal: integer("evidence_total").notNull().default(0),
+    evidenceSearched: integer("evidence_searched").notNull().default(0),
+    evidenceFound: integer("evidence_found").notNull().default(0),
     inputTokens: integer("input_tokens").notNull().default(0),
     outputTokens: integer("output_tokens").notNull().default(0),
-    results: jsonb("results").$type<TestRunItem[]>().notNull().default([]),
+    results: jsonb("results").$type<StoredTestRunItem[]>().notNull().default([]),
     startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
     /** Changes with every finished test while running: a run that stops changing was interrupted. */
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),

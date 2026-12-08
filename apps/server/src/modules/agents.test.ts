@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PipelineResult } from "../agent/pipeline";
-import { judge } from "./agents";
+import { comparable, judge } from "./agents";
 
 const run = (outcome: PipelineResult["outcome"], slackText: string | null) => ({
   outcome,
@@ -75,5 +75,36 @@ describe("judge", () => {
       passed: false,
       failure: "The answer did not cite https://it.example.org/zoom",
     });
+  });
+
+  it("passes an answer that says the expected phrases, also without citing the page", () => {
+    const answer = {
+      expectation: "answer",
+      expectedUrl: "https://it.example.org/zoom",
+      mustSay: ["zoom2@example.org", "Passkey"],
+    };
+    const said = run("answered", "Sign in as *zoom2@example.org* with the account's passkey.");
+    expect(judge(answer, said)).toEqual({ passed: true, failure: null });
+    expect(judge(answer, run("answered", "Sign in as zoom2@example.org."))).toEqual({
+      passed: false,
+      failure: 'The answer did not cite https://it.example.org/zoom or say "Passkey"',
+    });
+    expect(judge({ ...answer, expectedUrl: null }, run("answered", "Ask the IT team."))).toEqual({
+      passed: false,
+      failure: 'The answer did not say "zoom2@example.org", "Passkey"',
+    });
+    // Without phrases, the page alone decides, as before.
+    expect(judge({ ...answer, mustSay: [] }, said)).toEqual({
+      passed: false,
+      failure: "The answer did not cite https://it.example.org/zoom",
+    });
+  });
+});
+
+describe("comparable", () => {
+  it("compares a Slack text by its words: link labels and URLs, no marks or escapes", () => {
+    expect(comparable("Open <https://it.example.org/vpn|the *VPN* page> &amp; sign in\n  with `SSO`")).toBe(
+      "open the vpn page https://it.example.org/vpn & sign in with sso",
+    );
   });
 });

@@ -110,7 +110,8 @@ cited, and the message it would post. The console uses the form's current
 values, so you can test changes before saving them.
 
 Save good questions as **tests**: "should answer" (optionally citing a
-given page; a link to a section of it counts too), "should stay silent" (thanks, chatter, requests for people),
+given page, a link to a section of it counts too, or saying the phrases under
+**Must say**: either passes), "should stay silent" (thanks, chatter, requests for people),
 "should wait for the request" (headlines), or "should leave it to a person"
 (the pages don't cover it, or only a person can do it: the agent posts its
 escalation message or nothing).
@@ -126,8 +127,10 @@ channel, with the change since the run before.
 or the command line): when it ran, how many tests passed, the change since the
 run before, and, for tests with an expected page, how often the search found
 that page and how often the answer cited it. Not found points to the search or
-the pages; found but not cited points to the answer. Open a run to see which
-tests newly fail or newly pass.
+the pages; found but not cited points to the answer. For tests with
+**Evidence** (a sentence of the page that answers the question), it shows how
+often a passage the model got contained it. Open a run to see which tests
+newly fail or newly pass.
 
 A larger test set, such as one a model wrote from the knowledge pages, is
 saved at once with `cli tests import --agent <id>`, or runs once without being

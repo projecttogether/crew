@@ -7,6 +7,8 @@ const item = (testId: string, passed: boolean): TestRunItem => ({
   question: testId,
   expectation: "answer",
   expectedUrl: null,
+  mustSay: [],
+  evidence: null,
   headline: null,
   mentioned: false,
   passed,
@@ -14,6 +16,7 @@ const item = (testId: string, passed: boolean): TestRunItem => ({
   outcome: passed ? "answered" : "no_answer",
   expectedPageFound: null,
   expectedPageCited: null,
+  evidenceFound: null,
 });
 
 describe("changesBetween", () => {

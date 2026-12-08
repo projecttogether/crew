@@ -227,6 +227,13 @@ export const agentTestSchema = z.object({
   expectation: testExpectationSchema,
   /** For "answer": the answer must cite this URL (optional). */
   expectedUrl: z.string().nullable(),
+  /**
+   * For "answer": phrases the answer must say (optional). With an expected
+   * URL too, either is enough: the right facts from another page count.
+   */
+  mustSay: z.array(z.string()),
+  /** For "answer": a sentence of the knowledge that answers the question; runs count whether the model got it. */
+  evidence: z.string().nullable(),
   /** A topic-only message by the same person: the question is their reply under it. */
   headline: z.string().nullable(),
   /** The question mentions the bot. */
@@ -243,10 +250,17 @@ export type AgentTest = z.infer<typeof agentTestSchema>;
 
 const emptyAsNull = (value: unknown) => (typeof value === "string" && value.trim() === "" ? null : value);
 
+/** Phrases an answer must say: up to 10, each said as written (case and spaces aside). */
+export const mustSaySchema = z.array(z.string().trim().min(1).max(200)).max(10);
+/** A sentence of the knowledge that answers the question, as the pages have it. */
+const evidenceSchema = z.string().trim().max(2000);
+
 export const agentTestInputSchema = z.object({
   question: z.string().trim().min(1).max(4000),
   expectation: testExpectationSchema,
   expectedUrl: z.preprocess(emptyAsNull, z.url().max(1000).nullable()),
+  mustSay: mustSaySchema.default([]),
+  evidence: z.preprocess(emptyAsNull, evidenceSchema.nullable()).default(null),
   headline: z.preprocess(emptyAsNull, z.string().trim().max(4000).nullable()).default(null),
   mentioned: z.boolean().default(false),
 });
@@ -281,6 +295,10 @@ export const testRunSchema = z.object({
   expectedSearched: z.number().int(),
   expectedFound: z.number().int(),
   expectedCited: z.number().int(),
+  /** Tests with evidence; where a search ran; the evidence in a passage the model got. */
+  evidenceTotal: z.number().int(),
+  evidenceSearched: z.number().int(),
+  evidenceFound: z.number().int(),
   inputTokens: z.number().int(),
   outputTokens: z.number().int(),
   startedAt: z.string(),
@@ -303,6 +321,8 @@ export const testRunItemSchema = z.object({
   question: z.string(),
   expectation: testExpectationSchema,
   expectedUrl: z.string().nullable(),
+  mustSay: z.array(z.string()),
+  evidence: z.string().nullable(),
   headline: z.string().nullable(),
   mentioned: z.boolean(),
   passed: z.boolean(),
@@ -310,6 +330,8 @@ export const testRunItemSchema = z.object({
   outcome: outcomeSchema,
   expectedPageFound: z.boolean().nullable(),
   expectedPageCited: z.boolean().nullable(),
+  /** Whether a passage the model got had the evidence; null without evidence or a search. */
+  evidenceFound: z.boolean().nullable(),
 });
 export type TestRunItem = z.infer<typeof testRunItemSchema>;
 
@@ -330,6 +352,8 @@ export const testCaseSchema = z.object({
   question: z.string().trim().min(1).max(4000),
   expectation: testExpectationSchema,
   expectedUrl: z.url().max(1000).nullish(),
+  mustSay: mustSaySchema.default([]),
+  evidence: evidenceSchema.min(1).nullish(),
   /** A topic-only message by the same person: the question is their reply under it. */
   headline: z.string().trim().min(1).max(4000).nullish(),
   /** The question mentions the bot. */
