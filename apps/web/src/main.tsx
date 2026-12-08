@@ -5,9 +5,12 @@ import { RouterProvider } from "@tanstack/react-router";
 import { queryClient } from "@/lib/query";
 import { setUnauthorizedHandler } from "@/lib/api";
 import { reportCaughtError, startErrorReporting } from "@/lib/error-reporting";
+import { moveLegacyPreferences } from "@/lib/legacy-preferences";
 import { ThemeProvider } from "@/lib/theme";
 import { router } from "@/router";
 import "./styles.css";
+
+moveLegacyPreferences();
 
 void startErrorReporting(() => router.state.matches.at(-1)?.fullPath);
 
