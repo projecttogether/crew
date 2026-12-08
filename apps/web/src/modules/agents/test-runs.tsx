@@ -104,6 +104,9 @@ function RunDetail({ agentId, runId }: { agentId: string; runId: string }) {
                 total: detail.expectedTotal,
               })
             : null,
+          detail.evidenceSearched > 0
+            ? t("runEvidence", { found: detail.evidenceFound, searched: detail.evidenceSearched })
+            : null,
         ]
           .filter(Boolean)
           .join(" · ")}
@@ -173,6 +176,7 @@ export function TestRuns({ agentId }: { agentId: string }) {
                 <TableHead>{t("runResultColumn")}</TableHead>
                 <TableHead>{t("runChange")}</TableHead>
                 <TableHead>{t("runPage")}</TableHead>
+                <TableHead>{t("runEvidenceColumn")}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -211,11 +215,16 @@ export function TestRuns({ agentId }: { agentId: string }) {
                           })
                         : "–"}
                     </TableCell>
+                    <TableCell className="whitespace-nowrap">
+                      {run.status === "done" && run.evidenceSearched > 0
+                        ? t("runEvidenceShort", { found: percent(run.evidenceFound, run.evidenceSearched) })
+                        : "–"}
+                    </TableCell>
                   </TableRow>,
                   expanded ? (
                     <TableRow key={`${run.id}-detail`} className="hover:bg-transparent">
                       <TableCell />
-                      <TableCell colSpan={5} className="whitespace-normal">
+                      <TableCell colSpan={6} className="whitespace-normal">
                         <RunDetail agentId={agentId} runId={run.id} />
                       </TableCell>
                     </TableRow>

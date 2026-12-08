@@ -805,6 +805,75 @@ describe("cli tests run", () => {
     });
   });
 
+  it("judges answers by their phrases, counts the evidence and repeats the tests", async () => {
+    const { agent } = await testAgent();
+    const tests = [
+      // The answer cites another page than expected but says the phrase: passed.
+      {
+        question: "Where is the printer?",
+        expectation: "answer",
+        expectedUrl: "https://it.example.org/vpn",
+        mustSay: ["floor 2"],
+        evidence: "Floor 2",
+      },
+      { question: "It prints nothing", expectation: "answer", mustSay: ["Floor 3"], evidence: "Floor 3" },
+    ];
+    const stdin = tests.map((test) => JSON.stringify(test)).join("\n");
+    const json = await cli(
+      ["tests", "run", "--agent", agent.id, "--stdin", "--repeat", "2", "--json"],
+      stdin,
+    );
+    expect(json.stderr).toContain("4/4 ");
+    expect(json.json()).toMatchObject([
+      { line: 1, round: 1, passed: true, evidenceFound: true, expectedPageCited: false },
+      { line: 2, round: 1, passed: false, failure: 'The answer did not say "Floor 3"', evidenceFound: false },
+      { line: 1, round: 2, passed: true },
+      { line: 2, round: 2, passed: false },
+    ]);
+    const repeated = await cli(["tests", "run", "--agent", agent.id, "--stdin", "--repeat", "2"], stdin);
+    expect(repeated.stdout).toContain("FAILED line 2 (answer): It prints nothing\n");
+    expect(repeated.stdout).toContain("2 rounds of 2 tests: 1, 1 passed (mean 1.0, 50 %)\n");
+    expect(repeated.stdout).toContain("In every round: 1 passed, 1 failed; 0 unstable\n");
+    expect(repeated.stdout).toContain(
+      "  Evidence: in the passages the model got in 2 of 4 searches (50 %)\n",
+    );
+    expect((await cli(["tests", "run", "--agent", agent.id, "--stdin", "--repeat", "6"], stdin)).code).toBe(
+      2,
+    );
+
+    // Tests imported before they had phrases gain them, and their last result goes.
+    const bare = tests.map(({ question, expectation, expectedUrl }) => ({
+      question,
+      expectation,
+      expectedUrl,
+    }));
+    await cli(["tests", "import", "--agent", agent.id], bare.map((test) => JSON.stringify(test)).join("\n"));
+    expect((await cli(["tests", "run", "--agent", agent.id])).code).toBe(0);
+    expect(await cli(["tests", "import", "--agent", agent.id], stdin)).toMatchObject({
+      code: 0,
+      stdout: "Saved 0 tests; 2 were saved already. Updated the phrases or evidence of 2 of them.\n",
+    });
+    expect((await cli(["tests", "import", "--agent", agent.id], stdin)).stdout).toBe(
+      "Saved 0 tests; 2 were saved already.\n",
+    );
+    // The older lines, without phrases and evidence, keep the saved ones.
+    const bareLines = bare.map((test) => JSON.stringify(test)).join("\n");
+    expect((await cli(["tests", "import", "--agent", agent.id], bareLines)).stdout).toBe(
+      "Saved 0 tests; 2 were saved already.\n",
+    );
+    const saved = await getDb().select().from(agentTests).orderBy(agentTests.createdAt);
+    expect(saved.map((test) => [test.mustSay, test.evidence, test.lastPassed])).toEqual([
+      [["floor 2"], "Floor 2", null],
+      [["Floor 3"], "Floor 3", null],
+    ]);
+    expect((await cli(["tests", "run", "--agent", agent.id])).code).toBe(0);
+    const results = await getDb().select().from(agentTests).orderBy(agentTests.createdAt);
+    expect(results.map((test) => test.lastPassed)).toEqual([true, false]);
+    expect((await cli(["tests", "history", "--agent", agent.id])).stdout.split("\n")[1]).toMatch(
+      /cli {7}1 of 2 passed \(50 %\), expected page found in 0 of 1 searches, cited 0 of 1, evidence found in 1 of 2 searches$/,
+    );
+  });
+
   it("refuses a line that is not a test, without repeating it", async () => {
     const { agent } = await testAgent();
     const lines = [

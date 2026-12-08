@@ -87,6 +87,8 @@ describe("testFromResult", () => {
       question: "How do I reset my password?",
       expectation: "answer",
       expectedUrl: "https://wiki.example.org/pw",
+      mustSay: [],
+      evidence: null,
       headline: null,
       mentioned: false,
     });
@@ -98,6 +100,8 @@ describe("testFromResult", () => {
         question: "Thanks!",
         expectation: outcome,
         expectedUrl: null,
+        mustSay: [],
+        evidence: null,
         headline: null,
         mentioned: false,
       });

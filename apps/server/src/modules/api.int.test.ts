@@ -250,12 +250,22 @@ describe("agents", () => {
           question: "Where is the printer?",
           expectation: "answer",
           expectedUrl: "https://it.example.org/p/",
+          mustSay: [" Floor 2 "],
+          evidence: "Floor 2",
         },
       });
-      await request("POST", `/api/v1/agents/${agent.body.id}/tests`, {
+      // Phrases and evidence belong to "answer" tests only.
+      const silent = await request("POST", `/api/v1/agents/${agent.body.id}/tests`, {
         userId: admin.id,
-        body: { question: "Thanks!", expectation: "silent", expectedUrl: null },
+        body: {
+          question: "Thanks!",
+          expectation: "silent",
+          expectedUrl: null,
+          mustSay: ["x"],
+          evidence: "x",
+        },
       });
+      expect(silent.body).toMatchObject({ mustSay: [], evidence: null });
       // "Run all" runs in the background; the page follows the run's counts.
       const started = await request("POST", `/api/v1/agents/${agent.body.id}/test-runs`, {
         userId: admin.id,
@@ -278,6 +288,9 @@ describe("agents", () => {
             expectedSearched: 1,
             expectedFound: 1,
             expectedCited: 1,
+            evidenceTotal: 1,
+            evidenceSearched: 1,
+            evidenceFound: 1,
           },
         ],
       });
@@ -285,6 +298,11 @@ describe("agents", () => {
         userId: admin.id,
       });
       expect(detail.body).toMatchObject({ previous: null, changes: [] });
+      expect(detail.body.results[0]).toMatchObject({
+        mustSay: ["Floor 2"],
+        evidenceFound: true,
+        passed: true,
+      });
       expect(detail.body.results[1]).toMatchObject({
         question: "Thanks!",
         passed: false,
