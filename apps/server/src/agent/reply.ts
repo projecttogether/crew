@@ -26,9 +26,16 @@ export function replyFor(
   errorMessage: string | null,
 ): Reply | null {
   switch (result.outcome) {
-    case "answered":
-    case "note":
     case "drafted": {
+      // The draft itself is posted as blocks (`draftMessage`); this is the sentence above it.
+      const intro = markdownToMrkdwn(
+        result.answer ?? "",
+        linkableUrls(result.sources, agent.instructions, result.dataTexts ?? []),
+      );
+      return intro ? { text: intro, autoLinkUrls: false } : null;
+    }
+    case "answered":
+    case "note": {
       const cited = result.sources.filter((source) => result.citedRefs.includes(source.ref));
       const answer = markdownToMrkdwn(
         result.answer ?? "",
@@ -66,7 +73,7 @@ function urlsIn(text: string): string[] {
  * and issue refs too), those in their texts, in the other data the model got
  * (context files, tool results) and in the instructions.
  */
-function linkableUrls(
+export function linkableUrls(
   sources: { url: string | null; text: string }[],
   instructions: string,
   dataTexts: string[],

@@ -25,6 +25,7 @@ import {
 import { webSlackPort, type SlackPort } from "./slack-port";
 import { runMaintenance } from "./maintenance";
 import { checkThread, claimDueThreads, releaseClaim, type WatchDeps } from "./thread-watch";
+import { failInterruptedDrafts, handleInteraction, type BlockActions } from "./interactions";
 import { runDueTests } from "./scheduled-tests";
 import { CHECK_INTERVAL_MS, getSnapshot } from "../github/snapshot";
 import { GithubError } from "../github/client";
@@ -44,6 +45,7 @@ export const STOP_WAIT_MS = 45_000;
 const ALIVE_MS = 2 * HEARTBEAT_MS;
 
 type Envelope = { ack: () => Promise<void>; event: unknown };
+type InteractiveEnvelope = { ack: () => Promise<void>; body?: { type?: string } };
 
 /**
  * The Slack bot process: one Socket Mode connection, messages handled a few
@@ -84,6 +86,8 @@ export class Bot {
   private refreshing = false;
   /** Whether this process is looking for quiet threads to check. */
   private watching = false;
+  /** Button clicks being handled; a stop waits for them. */
+  private readonly clicks = new Set<Promise<void>>();
 
   async start() {
     // Exchanges get the database's time; a clock that differs here must not
@@ -206,6 +210,7 @@ export class Bot {
     socket.on("message", (envelope: Envelope) => this.receive(envelope, "message"));
     socket.on("reaction_added", (envelope: Envelope) => this.receive(envelope, "reaction"));
     socket.on("reaction_removed", (envelope: Envelope) => this.receive(envelope, "reaction"));
+    socket.on("interactive", (envelope: InteractiveEnvelope) => this.interact(envelope));
     this.setState("connecting");
     try {
       await socket.start();
@@ -250,6 +255,21 @@ export class Bot {
     );
   }
 
+  /** A button click (an issue draft's Create, Try again or Cancel). */
+  private interact(envelope: InteractiveEnvelope) {
+    // Acknowledge at once: Slack shows an error to the person after three seconds.
+    void envelope.ack().catch(() => undefined);
+    const port = this.port;
+    if (!port || this.stopping || envelope.body?.type !== "block_actions") return;
+    const click = handleInteraction(
+      { db: getDb(), slack: port, config: () => this.store.current },
+      envelope.body as BlockActions,
+    )
+      .catch((error: unknown) => logger.error({ err: error }, "could not handle a button click"))
+      .finally(() => this.clicks.delete(click));
+    this.clicks.add(click);
+  }
+
   /**
    * Takes up, once, the messages that bot processes before this one took on
    * and did not finish (a deploy or a crash stopped them). Waits while
@@ -261,6 +281,9 @@ export class Bot {
     try {
       if (await otherBotAlive(getDb(), this.instanceId)) return;
       this.resumed = true;
+      await failInterruptedDrafts(getDb(), port, this.takesOnFrom).catch((error: unknown) =>
+        logger.warn({ err: error }, "could not look for interrupted issue drafts"),
+      );
       const interrupted = await findInterrupted(getDb(), this.takesOnFrom);
       for (const exchange of interrupted) {
         if (this.resuming.has(exchange.id)) continue;
@@ -483,7 +506,7 @@ export class Bot {
     this.state = "disconnected";
     await this.heartbeat();
     const deadline = Date.now() + STOP_WAIT_MS;
-    while ((this.running > 0 || this.queue.length > 0) && Date.now() < deadline)
+    while ((this.running > 0 || this.queue.length > 0 || this.clicks.size > 0) && Date.now() < deadline)
       await new Promise((resolve) => setTimeout(resolve, 250));
     if (this.running > 0 || this.queue.length > 0) {
       logger.warn(

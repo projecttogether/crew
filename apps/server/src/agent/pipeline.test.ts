@@ -12,6 +12,7 @@ import { clearSnapshotsForTests } from "../github/snapshot";
 import { tarball } from "../test/github";
 import { FINAL_ANSWER } from "./tool-loop";
 import { runPipeline, type AgentRuntime } from "./pipeline";
+import { replyFor } from "./reply";
 
 type Reply = Record<string, unknown> | Error;
 type ToolTurn = { id: string; name: string; input: unknown }[];
@@ -326,6 +327,91 @@ describe("runPipeline for a Product Owner", () => {
       ["F2", `https://github.com/example-org/app/blob/${SHA}/src/chart.ts#L1-L1`],
     ]);
     expect(result.dataTexts?.join("\n")).toContain("https://docs.example.org/vision");
+  });
+
+  it("drafts an issue after looking for an existing one, for public eyes only", async () => {
+    fakeModels({});
+    const search = vi.fn(async () => Response.json({ total_count: 0, items: [] }));
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (request, init) =>
+      String(request).includes("/search/issues") ? search() : base(request, init),
+    );
+    const draft = {
+      status: "draft_issue",
+      answer: "Here is a draft:",
+      citedRefs: ["F2"],
+      issue: {
+        kind: "feature",
+        title: "Export the planetary chart as PDF <@U0ANNA> " + "x".repeat(100),
+        body: "## Problem\n<@U0ANNA> asked for it, see [the chart](https://github.com/example-org/app/blob/x) and https://evil.example.org/a.\n\n## Acceptance criteria\n- [ ] A PDF button",
+      },
+    };
+    toolTurns = [
+      // A draft before any search goes back once.
+      [{ id: "1", name: FINAL_ANSWER, input: draft }],
+      [{ id: "2", name: "search_issues", input: { query: "pdf export" } }],
+      [{ id: "3", name: "read_file", input: { path: "src/chart.ts" } }],
+      [{ id: "4", name: FINAL_ANSWER, input: draft }],
+    ];
+    const result = await runPipeline(
+      input({ agent: owner(), question: "Create an issue for the PDF export", mentioned: true }),
+    );
+    expect(search).toHaveBeenCalledTimes(1);
+    expect(result).toMatchObject({ outcome: "drafted", answer: "Here is a draft:", citedRefs: ["F2"] });
+    expect(result.issue).toEqual({
+      repository: "example-org/app",
+      kind: "feature",
+      title: ("Export the planetary chart as PDF " + "x".repeat(100)).slice(0, 80),
+      body:
+        "## Problem\nasked for it, see the chart and.\n\n## Acceptance criteria\n- [ ] A PDF button\n\n" +
+        `## Links\n- [src/chart.ts](https://github.com/example-org/app/blob/${SHA}/src/chart.ts#L1-L1)`,
+      canCreate: false,
+    });
+  });
+
+  it("answers with an existing issue instead of drafting a new one", async () => {
+    fakeModels({});
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (request, init) =>
+      String(request).includes("/search/issues")
+        ? Response.json({
+            total_count: 1,
+            items: [
+              {
+                number: 12,
+                title: "PDF export",
+                state: "open",
+                html_url: "https://github.com/example-org/app/issues/12",
+                repository_url: "https://api.github.com/repos/example-org/app",
+                body: "Export charts as PDF.",
+              },
+            ],
+          })
+        : base(request, init),
+    );
+    toolTurns = [
+      [{ id: "1", name: "search_issues", input: { query: "pdf export" } }],
+      [
+        {
+          id: "2",
+          name: FINAL_ANSWER,
+          input: {
+            status: "answered",
+            answer: "Issue #12 covers this already.",
+            citedRefs: ["I12"],
+            issue: null,
+          },
+        },
+      ],
+    ];
+    const result = await runPipeline(
+      input({ agent: owner(), question: "Leg dafür ein Ticket an", mentioned: true }),
+    );
+    expect(result).toMatchObject({ outcome: "answered", citedRefs: ["I12"] });
+    expect(result.issue ?? null).toBeNull();
+    expect(replyFor(result, owner(), null)?.text).toContain(
+      "<https://github.com/example-org/app/issues/12|#12 PDF export>",
+    );
   });
 
   it("reports no answer when the model finds none", async () => {

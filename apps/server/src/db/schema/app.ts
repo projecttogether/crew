@@ -288,11 +288,11 @@ export const issueDrafts = pgTable(
     repository: text("repository").notNull(),
     /** The Slack user who asked for the draft. */
     requestedBy: text("requested_by"),
-    /** IssueKind */
+    /** IssueKind (github/issues.ts) */
     kind: text("kind").notNull(),
     title: text("title"),
     body: text("body"),
-    /** IssueDraftStatus */
+    /** IssueDraftStatus (agent/issue-drafts.ts) */
     status: text("status").notNull().default("open"),
     issueNumber: integer("issue_number"),
     issueUrl: text("issue_url"),

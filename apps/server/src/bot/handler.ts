@@ -1,6 +1,6 @@
 import { and, eq, gt, inArray, lt, or, sql } from "drizzle-orm";
-import type { Db } from "../db/client";
-import { exchanges } from "../db/schema";
+import type { Db, DbOrTx } from "../db/client";
+import { exchanges, issueDrafts } from "../db/schema";
 import { cleanSlackText } from "../agent/slack-format";
 import {
   runPipeline as defaultRunPipeline,
@@ -10,6 +10,7 @@ import {
   type ThreadMessage,
 } from "../agent/pipeline";
 import { replyFor, type Reply } from "../agent/reply";
+import { draftMessage } from "../agent/issue-drafts";
 import type { ImageInput } from "../llm";
 import { logger } from "../logger";
 import type { BotConfig } from "./config-store";
@@ -291,13 +292,17 @@ async function answerMessage(deps: HandlerDeps, answering: Answering): Promise<v
       underHeadline,
     });
     reply = replyFor(result, agent, current.settings.errorMessage);
-    // The outcome is stored before the reply is posted, so that a restart in
-    // between never posts it twice: only exchanges still pending are resumed.
-    // When the database fails here, the bot answers anyway.
-    await recordResult(deps.db, exchangeId, { result, reply, keepText, postError: null }).catch(
-      (error: unknown) => logger.warn({ err: error, agentId: agent.id }, "could not record the result"),
-    );
-    if (reply?.text) {
+    if (result.outcome === "drafted" && result.issue) {
+      answerTs = await postDraft(deps, { event, exchangeId, agent, result, reply, keepText, threadTs });
+    } else {
+      // The outcome is stored before the reply is posted, so that a restart in
+      // between never posts it twice: only exchanges still pending are resumed.
+      // When the database fails here, the bot answers anyway.
+      await recordResult(deps.db, exchangeId, { result, reply, keepText, postError: null }).catch(
+        (error: unknown) => logger.warn({ err: error, agentId: agent.id }, "could not record the result"),
+      );
+    }
+    if (reply?.text && result.outcome !== "drafted") {
       answerTs = await slack.postMessage({
         channel: event.channel,
         threadTs,
@@ -328,9 +333,63 @@ async function answerMessage(deps: HandlerDeps, answering: Answering): Promise<v
   });
 }
 
+/**
+ * Stores an issue draft and the exchange's outcome in one transaction, then
+ * posts the draft with its buttons and remembers the message. Nothing is
+ * posted when storing fails (a draft without its row could not be created).
+ */
+async function postDraft(
+  deps: HandlerDeps,
+  drafting: {
+    event: MessageEvent;
+    exchangeId: string;
+    agent: AgentRuntime;
+    result: PipelineResult;
+    reply: Reply | null;
+    keepText: boolean;
+    threadTs: string;
+  },
+): Promise<string | null> {
+  const { event, exchangeId, agent, result, reply, keepText, threadTs } = drafting;
+  const issue = result.issue!;
+  const draft = await deps.db.transaction(async (tx) => {
+    const [row] = await tx
+      .insert(issueDrafts)
+      .values({
+        agentId: agent.id,
+        channelId: event.channel,
+        threadTs,
+        repository: issue.repository,
+        requestedBy: event.user ?? null,
+        kind: issue.kind,
+        title: issue.title,
+        body: issue.body,
+      })
+      .returning({ id: issueDrafts.id });
+    await recordResult(tx, exchangeId, { result, reply, keepText, postError: null });
+    return row!;
+  });
+  const message = draftMessage({ ...issue, id: draft.id, status: "open", intro: reply?.text ?? null });
+  const ts = await deps.slack.postMessage({
+    channel: event.channel,
+    threadTs,
+    ...message,
+    username: agent.displayName,
+    iconUrl: agent.iconUrl,
+  });
+  await deps.db
+    .update(issueDrafts)
+    .set({ messageTs: ts, updatedAt: sql`now()` })
+    .where(eq(issueDrafts.id, draft.id))
+    .catch((error: unknown) =>
+      logger.warn({ err: error, agentId: agent.id }, "could not record the draft message"),
+    );
+  return ts;
+}
+
 /** Writes what the agent did into the message's exchange. */
 async function recordResult(
-  db: Db,
+  db: DbOrTx,
   exchangeId: string,
   values: {
     result: PipelineResult | null;

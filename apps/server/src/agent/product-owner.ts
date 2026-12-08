@@ -7,23 +7,29 @@ import { logger } from "../logger";
 import { searchKnowledge } from "./knowledge-search";
 import { ModelCaller, userMessage } from "./model-caller";
 import {
-  ANSWER_JSON_SCHEMA,
   contextFilesBlock,
   conversationBlock,
   FINAL_ANSWER_DESCRIPTION,
+  PRODUCT_OWNER_JSON_SCHEMA,
   productOwnerSystemPrompt,
   sourcesBlock,
 } from "./prompts";
 import { describeCall, RefBook, repositoryTools } from "./repo-tools";
 import { runToolLoop } from "./tool-loop";
 import type { PipelineInput, PipelineResult } from "./pipeline";
-import { answerSchema, emptyResult, errorMessage } from "./results";
+import { emptyResult, errorMessage, productOwnerAnswerSchema } from "./results";
+import { cleanIssueText, draftIssueBody } from "./issue-drafts";
+import { linkableUrls } from "./reply";
+
+const SEARCH_FIRST =
+  "Before you draft an issue, call search_issues to look for an existing issue that covers it. When one does, answer with that issue instead of a draft.";
 
 /**
  * A Product Owner's work on a message that mentions it: the repository's
  * snapshot, its context files and the agent's knowledge passages go into the
  * prompt; the model reads more with the repository's tools and answers with
- * final_answer. Answered, no answer or an error, never silent.
+ * final_answer. Answered, no answer, an issue draft (when asked for one, after
+ * a search for an existing issue) or an error, never silent.
  */
 export async function runProductOwner(input: PipelineInput): Promise<PipelineResult> {
   const started = performance.now();
@@ -74,7 +80,15 @@ export async function runProductOwner(input: PipelineInput): Promise<PipelineRes
       ),
       content: userMessage(data, images).content,
       tools: repositoryTools(repository, snapshot, refs),
-      final: { description: FINAL_ANSWER_DESCRIPTION, inputSchema: ANSWER_JSON_SCHEMA, schema: answerSchema },
+      final: {
+        description: FINAL_ANSWER_DESCRIPTION,
+        inputSchema: PRODUCT_OWNER_JSON_SCHEMA,
+        schema: productOwnerAnswerSchema,
+        check: (value, calls) =>
+          value.status === "draft_issue" && !calls.some((call) => call.name === "search_issues")
+            ? SEARCH_FIRST
+            : null,
+      },
     });
     result.timings.answerMs = Math.round(performance.now() - stepStarted);
     result.searchQueries = [...result.searchQueries, ...loop.calls.map(describeCall)];
@@ -83,12 +97,32 @@ export async function runProductOwner(input: PipelineInput): Promise<PipelineRes
     result.dataTexts = [...context.texts, ...loop.outputs];
     const known = new Set(result.sources.map((source) => source.ref));
     const answer = loop.value;
-    if (answer.status === "answered" && answer.answer.trim() !== "") {
+    const cited = () =>
+      [...new Set(answer.citedRefs.map((ref) => ref.trim()))].filter((ref) => known.has(ref));
+    if (answer.status === "draft_issue" && answer.issue) {
+      result.outcome = "drafted";
+      result.answer = answer.answer.trim() || null;
+      result.citedRefs = cited();
+      // The issue is public: links only to what the model read, no Slack mentions.
+      const linkable = new Set(
+        linkableUrls(result.sources, input.agent.instructions, result.dataTexts ?? []),
+      );
+      const title = cleanIssueText(answer.issue.title, new Set()).replace(/\s+/g, " ").slice(0, 80);
+      result.issue = {
+        repository: snapshot.repository,
+        kind: answer.issue.kind,
+        title: title || "Untitled",
+        body: draftIssueBody(
+          answer.issue.body,
+          result.sources.filter((source) => result.citedRefs.includes(source.ref)),
+          linkable,
+        ),
+        canCreate: snapshot.access === "app",
+      };
+    } else if (answer.status === "answered" && answer.answer.trim() !== "") {
       result.outcome = "answered";
       result.answer = answer.answer;
-      result.citedRefs = [...new Set(answer.citedRefs.map((ref) => ref.trim()))].filter((ref) =>
-        known.has(ref),
-      );
+      result.citedRefs = cited();
     } else {
       result.outcome = "no_answer";
     }

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { IssueDraftResult } from "./issue-drafts";
 import type { AgentRole, NoAnswerMode, Outcome, ReplyMode, RetrievedSource } from "@crew/shared/api/agents";
 import { LlmError, type ImageInput } from "../llm";
 import { SearchError, type SourceConnection } from "../knowledge/search-api";
@@ -82,6 +83,8 @@ export type PipelineResult = {
    * files and tool results): the answer may link to URLs in them. Not stored.
    */
   dataTexts?: string[];
+  /** A Product Owner's issue draft (outcome "drafted"). */
+  issue?: IssueDraftResult | null;
   provider: string | null;
   model: string | null;
   usedFallback: boolean;

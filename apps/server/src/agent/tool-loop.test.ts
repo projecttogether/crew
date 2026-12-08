@@ -67,6 +67,50 @@ const call = (id: string, name: string, input: unknown) => ({ id, name, input })
 const content = [{ type: "text" as const, text: "Question" }];
 
 describe("runToolLoop", () => {
+  it("sends an answer that breaks the check back once, while tools are offered", async () => {
+    const requests = fakeModels({
+      Main: [
+        { toolCalls: [call("1", FINAL_ANSWER, { answer: "Draft" })] },
+        { toolCalls: [call("2", "echo", { text: "look" })] },
+        { toolCalls: [call("3", FINAL_ANSWER, { answer: "Draft" })] },
+      ],
+    });
+    const checked = {
+      ...final,
+      check: (_value: { answer: string }, calls: { name: string }[]) =>
+        calls.some((item) => item.name === "echo") ? null : "Call echo first.",
+    };
+    const result = await runToolLoop({
+      caller: caller(),
+      system: "S",
+      content,
+      tools: [echo],
+      final: checked,
+    });
+    expect(result.value).toEqual({ answer: "Draft" });
+    expect(requests[1]!.request.messages.at(-1)).toEqual({
+      role: "tool",
+      results: [{ callId: "1", content: "Call echo first.", isError: true }],
+    });
+    expect(requests[1]!.request.tools.map((tool) => tool.name)).toEqual(["echo", FINAL_ANSWER]);
+
+    // Sent back only once: the next answer is taken as it is.
+    fakeModels({
+      Main: [
+        { toolCalls: [call("1", FINAL_ANSWER, { answer: "A" })] },
+        { toolCalls: [call("2", FINAL_ANSWER, { answer: "B" })] },
+      ],
+    });
+    const again = await runToolLoop({
+      caller: caller(),
+      system: "S",
+      content,
+      tools: [echo],
+      final: checked,
+    });
+    expect(again.value).toEqual({ answer: "B" });
+  });
+
   it("runs the tools until final_answer and marks their results as data", async () => {
     const requests = fakeModels({
       Main: [

@@ -1,0 +1,157 @@
+import { describe, expect, it } from "vitest";
+import {
+  cleanIssueText,
+  draftIssueBody,
+  draftMessage,
+  failureReason,
+  ISSUE_ACTIONS,
+  issueFooter,
+  type DraftView,
+} from "./issue-drafts";
+
+const ID = "00000000-0000-4000-8000-00000000d001";
+const FILE = "https://github.com/example-org/app/blob/abc/src/export.ts#L1-L3";
+
+const draft = (overrides: Partial<DraftView> = {}): DraftView => ({
+  id: ID,
+  repository: "example-org/app",
+  kind: "feature",
+  title: "Export charts as PDF",
+  body: "## Problem\nReports are shared as images.\n\n## Acceptance criteria\n- [ ] A PDF button",
+  status: "open",
+  canCreate: true,
+  ...overrides,
+});
+
+describe("cleanIssueText", () => {
+  it("removes Slack mentions and links to anything the model did not read", () => {
+    const text =
+      "<@U0ANNA> wants it, says <@U0BEN|ben>. <!here> See [code](https://github.com/x/y) and " +
+      `[file](${FILE}) in <#C0123|product>. More at https://evil.example.org/x.`;
+    expect(cleanIssueText(text, new Set([FILE]))).toBe(
+      `wants it, says. See code and [file](${FILE}) in #product. More at.`,
+    );
+  });
+});
+
+describe("draftIssueBody", () => {
+  it("adds the links of the cited refs", () => {
+    expect(
+      draftIssueBody(
+        "Text",
+        [
+          { title: "src/export.ts", url: FILE },
+          { title: "No link", url: null },
+        ],
+        new Set(),
+      ),
+    ).toBe(`Text\n\n## Links\n- [src/export.ts](${FILE})`);
+  });
+});
+
+describe("issueFooter", () => {
+  it("links the Slack conversation when the workspace URL is known", () => {
+    expect(issueFooter("https://example.slack.com/archives/C1/p1")).toBe(
+      "---\nDrafted by Crew from a Slack conversation: https://example.slack.com/archives/C1/p1",
+    );
+    expect(issueFooter(null)).toBe("---\nDrafted by Crew from a Slack conversation.");
+  });
+});
+
+describe("draftMessage", () => {
+  it("shows an open draft with Create and Cancel", () => {
+    const message = draftMessage(draft({ intro: "Here is a draft:" }));
+    expect(message.text).toBe("Issue draft (feature request): Export charts as PDF");
+    expect(message.blocks).toEqual([
+      { type: "section", text: { type: "mrkdwn", text: "Here is a draft:", verbatim: true } },
+      {
+        type: "section",
+        text: { type: "mrkdwn", text: "*Feature request:* Export charts as PDF", verbatim: true },
+      },
+      {
+        type: "section",
+        text: {
+          type: "mrkdwn",
+          text: "*Problem*\nReports are shared as images.\n\n*Acceptance criteria*\n• ☐ A PDF button",
+          verbatim: true,
+        },
+      },
+      {
+        type: "context",
+        elements: [
+          {
+            type: "mrkdwn",
+            text: "Anyone here can create it. It will be public in <https://github.com/example-org/app|example-org/app>.",
+            verbatim: true,
+          },
+        ],
+      },
+      {
+        type: "actions",
+        elements: [
+          {
+            type: "button",
+            text: { type: "plain_text", text: "Create issue" },
+            action_id: ISSUE_ACTIONS.create,
+            value: ID,
+            style: "primary",
+          },
+          {
+            type: "button",
+            text: { type: "plain_text", text: "Cancel" },
+            action_id: ISSUE_ACTIONS.cancel,
+            value: ID,
+          },
+        ],
+      },
+    ]);
+  });
+
+  it("shows no buttons without the GitHub App", () => {
+    const message = draftMessage(draft({ canCreate: false }));
+    expect(message.blocks.some((block) => block.type === "actions")).toBe(false);
+    expect(JSON.stringify(message.blocks)).toContain("Creating issues needs the GitHub connection");
+  });
+
+  it("cuts a long body to fit Slack", () => {
+    const body = Array.from({ length: 200 }, (_, index) => `Line ${index} of the body text.`).join("\n");
+    const text = (draftMessage(draft({ body })).blocks[1] as { text: { text: string } }).text.text;
+    expect(text.length).toBeLessThan(3000);
+    expect(text).toMatch(/_The full text goes to GitHub._$/);
+  });
+
+  it("shows a failure with Try again, and the end states without buttons", () => {
+    const failed = draftMessage(draft({ status: "failed", errorCode: "timeout" }));
+    expect(JSON.stringify(failed.blocks)).toContain("Check <https://github.com/example-org/app/issues|");
+    expect(JSON.stringify(failed.blocks)).toContain(ISSUE_ACTIONS.retry);
+
+    expect(
+      draftMessage(
+        draft({
+          status: "created",
+          issueNumber: 7,
+          issueUrl: "https://github.com/example-org/app/issues/7",
+          actedBy: "U0ANNA",
+        }),
+      ).blocks,
+    ).toEqual([
+      {
+        type: "section",
+        text: {
+          type: "mrkdwn",
+          text: ":white_check_mark: Created <https://github.com/example-org/app/issues/7|#7 Export charts as PDF> by <@U0ANNA>",
+          verbatim: true,
+        },
+      },
+    ]);
+    expect(JSON.stringify(draftMessage(draft({ status: "cancelled", actedBy: "U0BEN" })).blocks)).toContain(
+      "Cancelled by <@U0BEN>: ~Export charts as PDF~",
+    );
+    expect(JSON.stringify(draftMessage(draft({ title: null, body: null })).blocks)).toContain("expired");
+  });
+
+  it("names what an admin can do about permission problems", () => {
+    expect(failureReason("authentication", "example-org/app")).toContain('"Issues: Read and write"');
+    expect(failureReason("not_installed", "example-org/app")).toContain("not installed on example-org/app");
+  });
+});
