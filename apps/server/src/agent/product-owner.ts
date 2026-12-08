@@ -24,6 +24,10 @@ import { linkableUrls } from "./reply";
 const SEARCH_FIRST =
   "Before you draft an issue, call search_issues to look for an existing issue that covers it. When one does, answer with that issue instead of a draft.";
 
+/** Whether the model looked for existing issues: a search_issues call that returned a result. */
+const searched = (calls: { name: string; ok: boolean }[]) =>
+  calls.some((call) => call.name === "search_issues" && call.ok);
+
 /**
  * A Product Owner's work on a message that mentions it: the repository's
  * snapshot, its context files and the agent's knowledge passages go into the
@@ -84,10 +88,7 @@ export async function runProductOwner(input: PipelineInput): Promise<PipelineRes
         description: FINAL_ANSWER_DESCRIPTION,
         inputSchema: PRODUCT_OWNER_JSON_SCHEMA,
         schema: productOwnerAnswerSchema,
-        check: (value, calls) =>
-          value.status === "draft_issue" && !calls.some((call) => call.name === "search_issues")
-            ? SEARCH_FIRST
-            : null,
+        check: (value, calls) => (value.status === "draft_issue" && !searched(calls) ? SEARCH_FIRST : null),
       },
     });
     result.timings.answerMs = Math.round(performance.now() - stepStarted);
@@ -99,7 +100,10 @@ export async function runProductOwner(input: PipelineInput): Promise<PipelineRes
     const answer = loop.value;
     const cited = () =>
       [...new Set(answer.citedRefs.map((ref) => ref.trim()))].filter((ref) => known.has(ref));
-    if (answer.status === "draft_issue" && answer.issue) {
+    if (answer.status === "draft_issue" && answer.issue && !searched(loop.calls)) {
+      result.outcome = "no_answer";
+      result.reason = "Could not check the existing issues, so no issue was drafted";
+    } else if (answer.status === "draft_issue" && answer.issue) {
       result.outcome = "drafted";
       result.answer = answer.answer.trim() || null;
       result.citedRefs = cited();

@@ -369,6 +369,34 @@ describe("runPipeline for a Product Owner", () => {
     });
   });
 
+  it("drafts no issue when it could not check the existing ones", async () => {
+    fakeModels({});
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (request, init) =>
+      String(request).includes("/search/issues") ? new Response("{}", { status: 502 }) : base(request, init),
+    );
+    const draft = {
+      status: "draft_issue",
+      answer: "Here is a draft:",
+      citedRefs: [],
+      issue: { kind: "feature", title: "Export as PDF", body: "## Problem\nImages only." },
+    };
+    toolTurns = [
+      [{ id: "1", name: "search_issues", input: { query: "pdf export" } }],
+      // The failed search does not count: the draft goes back once, then is not accepted.
+      [{ id: "2", name: FINAL_ANSWER, input: draft }],
+      [{ id: "3", name: FINAL_ANSWER, input: draft }],
+    ];
+    const result = await runPipeline(
+      input({ agent: owner(), question: "Create an issue for the PDF export", mentioned: true }),
+    );
+    expect(result).toMatchObject({
+      outcome: "no_answer",
+      reason: "Could not check the existing issues, so no issue was drafted",
+    });
+    expect(result.issue ?? null).toBeNull();
+  });
+
   it("answers with an existing issue instead of drafting a new one", async () => {
     fakeModels({});
     const base = fetchMock.getMockImplementation()!;

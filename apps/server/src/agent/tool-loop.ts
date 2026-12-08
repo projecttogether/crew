@@ -35,7 +35,7 @@ export type ToolLoopOptions<T> = {
      * reason a valid answer is sent back, or null to accept it. Checked once,
      * and only while the tool budget lasts; the next answer is accepted.
      */
-    check?: (value: T, calls: { name: string; input: unknown }[]) => string | null;
+    check?: (value: T, calls: ToolLoopResult<T>["calls"]) => string | null;
   };
   maxCalls?: number;
   maxMs?: number;
@@ -44,8 +44,8 @@ export type ToolLoopOptions<T> = {
 
 export type ToolLoopResult<T> = {
   value: T;
-  /** The tools called, in order, with their input. */
-  calls: { name: string; input: unknown }[];
+  /** The tools called, in order, with their input and whether they returned a result (not an error). */
+  calls: { name: string; input: unknown; ok: boolean }[];
   /** The results the model got, as text. */
   outputs: string[];
 };
@@ -151,7 +151,8 @@ export async function runToolLoop<T>(options: ToolLoopOptions<T>): Promise<ToolL
         });
         continue;
       }
-      calls.push({ name: call.name, input: call.input });
+      const entry = { name: call.name, input: call.input, ok: true };
+      calls.push(entry);
       let text: string;
       let isError = false;
       try {
@@ -167,6 +168,7 @@ export async function runToolLoop<T>(options: ToolLoopOptions<T>): Promise<ToolL
           text = "The tool failed. Try another way, or answer with what you have.";
         }
       }
+      entry.ok = !isError;
       outputs.push(text);
       results.push({ callId: call.id, content: wrapResult(call.name, text), isError });
     }

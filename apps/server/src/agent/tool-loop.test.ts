@@ -122,8 +122,8 @@ describe("runToolLoop", () => {
     const result = await runToolLoop({ caller: model, system: "S", content, tools: [echo], final });
     expect(result.value).toEqual({ answer: "Done" });
     expect(result.calls).toEqual([
-      { name: "echo", input: { text: "hi" } },
-      { name: "echo", input: { text: "bad" } },
+      { name: "echo", input: { text: "hi" }, ok: true },
+      { name: "echo", input: { text: "bad" }, ok: false },
     ]);
     expect(requests[0]!.request.toolChoice).toBe("any");
     expect(requests[0]!.request.tools.map((tool) => tool.name)).toEqual(["echo", FINAL_ANSWER]);
