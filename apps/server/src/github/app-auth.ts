@@ -4,7 +4,7 @@ import { GithubError, githubJson } from "./client";
 /** The GitHub App, as stored in the settings (the key decrypted). */
 export type GithubAppCredentials = { appId: string; privateKey: string };
 
-/** What an installation token may do. F1 reads; issue drafts will add `issues: write`. */
+/** What an installation token may do: reading for snapshots and tools, `issues: write` only to create an issue. */
 export type TokenPermissions = Partial<Record<"contents" | "issues" | "metadata", "read" | "write">>;
 
 /** A key GitHub gave for a GitHub App: a PEM text with an RSA private key. */
@@ -102,7 +102,19 @@ export async function installationToken(
       body: { repositories: [name], permissions },
     },
     `The GitHub App's installation on ${owner}/${name} was not found`,
-  );
+  ).catch((error: unknown) => {
+    // GitHub refuses a token with permissions the installation was not granted.
+    if (error instanceof GithubError && error.code === "unprocessable") {
+      const wanted = Object.entries(permissions)
+        .map(([permission, level]) => `${permission}: ${level}`)
+        .join(", ");
+      throw new GithubError(
+        "authentication",
+        `The GitHub App lacks a permission on ${owner}/${name} (${wanted}). Grant it in the App's settings on GitHub and accept it for the installation.`,
+      );
+    }
+    throw error;
+  });
   const expiresAt = Date.parse(created.expires_at);
   tokens.set(key, {
     token: created.token,
