@@ -109,6 +109,27 @@ describe("runToolLoop", () => {
     expect(requests[3]!.request.tools.map((tool) => tool.name)).toEqual([FINAL_ANSWER]);
   });
 
+  it("runs no tool in a turn that offers only final_answer", async () => {
+    const unknown = Array.from({ length: 3 }, (_, index) => ({ toolCalls: [call(`u${index}`, "nope", {})] }));
+    fakeModels({
+      Main: [
+        ...unknown,
+        { toolCalls: [call("e", "echo", { text: "late" })] },
+        { toolCalls: [call("f", FINAL_ANSWER, { answer: "Done" })] },
+      ],
+    });
+    const result = await runToolLoop({
+      caller: caller(),
+      system: "S",
+      content,
+      tools: [echo],
+      final,
+      maxCalls: 3,
+    });
+    expect(result.value).toEqual({ answer: "Done" });
+    expect(result.calls).toEqual([]);
+  });
+
   it("offers only final_answer once the tool calls are used up", async () => {
     const many = Array.from({ length: 4 }, (_, index) => ({
       toolCalls: [call(`c${index}`, "echo", { text: "x" })],

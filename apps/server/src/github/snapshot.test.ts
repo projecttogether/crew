@@ -161,6 +161,11 @@ describe("getSnapshot", () => {
     commit = SHA2;
     const newer = await getSnapshot(repo, start + CHECK_INTERVAL_MS);
     expect(newer).toMatchObject({ branch: "trunk", commit: SHA2 });
+    defaultBranch = "main";
+    calls = [];
+    const renamed = await getSnapshot(repo, start + 2 * CHECK_INTERVAL_MS);
+    expect(renamed).toMatchObject({ branch: "main", commit: SHA2 });
+    expect(calls.some((call) => call.url.includes("/tarball/"))).toBe(false);
   });
 
   it("forgets the copy when GitHub no longer lets it read the repository", async () => {
@@ -176,6 +181,11 @@ describe("getSnapshot", () => {
     expect((await getSnapshot(repo, start)).access).toBe("anonymous");
     const credentials = { appId: "1", privateKey: testAppKey().privateKey };
     expect((await getSnapshot({ ...repo, credentials }, start + 1)).access).toBe("app");
+    // Also while a check with the other access is still running.
+    clearSnapshotsForTests();
+    const anonymous = getSnapshot(repo, start);
+    expect((await getSnapshot({ ...repo, credentials }, start)).access).toBe("app");
+    expect((await anonymous).access).toBe("anonymous");
   });
 
   it("explains a repository it cannot find, and waits a minute before asking again", async () => {

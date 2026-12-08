@@ -119,7 +119,7 @@ export async function runToolLoop<T>(options: ToolLoopOptions<T>): Promise<ToolL
         results.push({ callId: call.id, content: `There is no tool "${call.name}".`, isError: true });
         continue;
       }
-      if (!budgetLeft()) {
+      if (!open || !budgetLeft()) {
         results.push({
           callId: call.id,
           content: `The tool budget is used up. Call ${FINAL_ANSWER} now.`,

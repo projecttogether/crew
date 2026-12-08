@@ -210,6 +210,8 @@ async function refresh(repo: GithubRepository, entry: CacheEntry, now: number): 
     const commit = (await response.text()).trim();
     if (!/^[0-9a-f]{40,64}$/.test(commit)) throw new GithubError("unavailable", "GitHub sent no commit");
     let snapshot = entry.snapshot;
+    // Same commit under a new default branch: only the name changes.
+    if (snapshot && snapshot.commit === commit) snapshot.branch = branch;
     if (!snapshot || snapshot.commit !== commit) {
       const { files, truncated } = await download(repo, commit, access);
       snapshot = {
@@ -253,7 +255,7 @@ export function getSnapshot(repo: GithubRepository, now = Date.now()): Promise<S
   const appId = repo.credentials?.appId ?? null;
   let entry = cache.get(key);
   // A new or removed GitHub App starts over: the old copy may hold what the new access cannot read.
-  if (!entry || (entry.appId !== appId && !entry.inflight)) {
+  if (!entry || entry.appId !== appId) {
     entry = { snapshot: null, appId, checkedAt: 0, failedAt: null, error: null, inflight: null };
     cache.set(key, entry);
   }
