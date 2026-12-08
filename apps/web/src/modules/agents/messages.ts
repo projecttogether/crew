@@ -166,6 +166,8 @@ export const messages = defineMessages({
     removeMessage: "Remove message {number}",
     mentioned: "Treat as a mention",
     mentionedHint: "As if the question mentioned the bot.",
+    mentionedHintProductOwner:
+      "As if the question mentioned the bot: a Product Owner answers, or drafts an issue when asked. Without a mention it reads the earlier messages and the question like a thread that went quiet, and adds a note or stays silent.",
     images: "Images",
     imagesHint: "Up to 3 images (PNG, JPEG, GIF or WebP), 5 MB each.",
     addImages: "Add images",
@@ -475,6 +477,8 @@ export const messages = defineMessages({
     removeMessage: "Nachricht {number} entfernen",
     mentioned: "Als Erwähnung behandeln",
     mentionedHint: "Als ob die Frage den Bot erwähnt hätte.",
+    mentionedHintProductOwner:
+      "Als ob die Frage den Bot erwähnt hätte: Ein Product Owner antwortet oder entwirft auf Wunsch ein Issue. Ohne Erwähnung liest er die früheren Nachrichten und die Frage wie einen Thread, in dem niemand mehr schreibt, und ergänzt eine Notiz oder bleibt still.",
     images: "Bilder",
     imagesHint: "Bis zu 3 Bilder (PNG, JPEG, GIF oder WebP), je 5 MB.",
     addImages: "Bilder hinzufügen",

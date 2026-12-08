@@ -152,6 +152,16 @@ function slackBody(body: string): string {
   return text;
 }
 
+/** A draft as text (the test console and saved tests): the sentence, the kind and title, the body. */
+export function draftText(
+  intro: string | null,
+  issue: Pick<IssueDraftResult, "kind" | "title" | "body">,
+): string {
+  return [intro, `*${KIND_LABELS[issue.kind]}:* ${escapeMrkdwn(issue.title)}`, slackBody(issue.body)]
+    .filter(Boolean)
+    .join("\n\n");
+}
+
 /**
  * A draft's Slack message (Block Kit and the plain text for notifications):
  * open with Create and Cancel buttons (none without the GitHub App), failed

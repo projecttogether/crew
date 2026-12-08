@@ -1,7 +1,7 @@
 import { useId, useRef, useState, type FormEvent } from "react";
 import { ImagePlus, MessageSquarePlus, Send, X } from "lucide-react";
 import { toast } from "sonner";
-import type { AgentInput, AgentTestInput, PreviewResult } from "@crew/shared/api/agents";
+import type { AgentInput, AgentRole, AgentTestInput, PreviewResult } from "@crew/shared/api/agents";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -26,17 +26,24 @@ import { PreviewResultView } from "./test-result";
 
 type ThreadMessage = { key: number; role: "person" | "agent"; text: string };
 
-/** The test input that a result suggests: the question, and the behavior the agent showed. */
-export function testFromResult(question: string, result: PreviewResult): AgentTestInput {
+const EXPECTATIONS: Partial<Record<PreviewResult["outcome"], AgentTestInput["expectation"]>> = {
+  silent: "silent",
+  headline: "headline",
+  note: "note",
+  drafted: "draft",
+};
+
+/** The test input that a result suggests: the question as it was asked, and the behavior the agent showed. */
+export function testFromResult(question: string, result: PreviewResult, mentioned = false): AgentTestInput {
   const cited = result.sources.find((source) => result.citedRefs.includes(source.ref) && source.url);
   return {
     question,
-    expectation: result.outcome === "silent" || result.outcome === "headline" ? result.outcome : "answer",
+    expectation: EXPECTATIONS[result.outcome] ?? "answer",
     expectedUrl: result.outcome === "answered" ? (cited?.url ?? null) : null,
     mustSay: [],
     evidence: null,
     headline: null,
-    mentioned: false,
+    mentioned,
   };
 }
 
@@ -47,6 +54,8 @@ export function testFromResult(question: string, result: PreviewResult): AgentTe
 export function TestConsole(props: {
   /** Null for a new agent: it is tested from the form alone. */
   agentId: string | null;
+  /** The role in the form: a Product Owner reads unmentioned messages like a quiet thread. */
+  role: AgentRole;
   getDraft: () => { ok: true; draft: AgentInput } | { ok: false; message: string };
   onInvalidDraft: () => void;
   /** Saved tests need a saved agent. */
@@ -56,7 +65,7 @@ export function TestConsole(props: {
   const id = useId();
   const preview = usePreview(props.agentId);
   const [question, setQuestion] = useState("");
-  const [asked, setAsked] = useState("");
+  const [asked, setAsked] = useState({ question: "", mentioned: false });
   const [thread, setThread] = useState<ThreadMessage[]>([]);
   const [mentioned, setMentioned] = useState(false);
   const [images, setImages] = useState<TestImage[]>([]);
@@ -89,7 +98,7 @@ export function TestConsole(props: {
         mentioned,
         draft: draft.draft,
       });
-      setAsked(question.trim());
+      setAsked({ question: question.trim(), mentioned });
     } catch (error) {
       toast.error(errorMessage(error));
     }
@@ -226,7 +235,9 @@ export function TestConsole(props: {
               />
               <FieldContent>
                 <FieldLabel htmlFor={`${id}-mentioned`}>{t("mentioned")}</FieldLabel>
-                <FieldDescription>{t("mentionedHint")}</FieldDescription>
+                <FieldDescription>
+                  {t(props.role === "product_owner" ? "mentionedHintProductOwner" : "mentionedHint")}
+                </FieldDescription>
               </FieldContent>
             </Field>
 
@@ -309,7 +320,12 @@ export function TestConsole(props: {
           result={preview.data}
           onSaveAsTest={
             props.onSaveAsTest
-              ? () => props.onSaveAsTest?.(testFromResult(asked || question.trim(), preview.data))
+              ? () =>
+                  props.onSaveAsTest?.(
+                    asked.question
+                      ? testFromResult(asked.question, preview.data, asked.mentioned)
+                      : testFromResult(question.trim(), preview.data, mentioned),
+                  )
               : undefined
           }
         />

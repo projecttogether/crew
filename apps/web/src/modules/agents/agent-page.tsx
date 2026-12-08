@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useBlocker, useNavigate } from "@tanstack/react-router";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 import { ChevronLeft, Save, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -77,6 +77,8 @@ function DeleteSection({ agent, onDeleted }: { agent: Agent; onDeleted: () => vo
 function TestTab(props: {
   agentId: string;
   role: AgentRole;
+  /** The role in the form, unsaved changes included: the console tests the form. */
+  formRole: AgentRole;
   dirty: boolean;
   getDraft: () => ReturnType<typeof draftFromValues>;
   onInvalidDraft: () => void;
@@ -86,6 +88,7 @@ function TestTab(props: {
     <div className="grid gap-6">
       <TestConsole
         agentId={props.agentId}
+        role={props.formRole}
         getDraft={props.getDraft}
         onInvalidDraft={props.onInvalidDraft}
         onSaveAsTest={(initial) => setDialog({ initial })}
@@ -137,6 +140,7 @@ export function AgentEditor(props: {
   const [conflict, setConflict] = useState(false);
   const leaving = useRef(false);
   const { isDirty, isSubmitting } = form.formState;
+  const formRole = useWatch({ control: form.control, name: "role" });
 
   // Without own changes, follow changes others saved.
   useEffect(() => {
@@ -255,13 +259,14 @@ export function AgentEditor(props: {
             <TestTab
               agentId={agent.id}
               role={agent.role}
+              formRole={formRole}
               dirty={isDirty}
               getDraft={getDraft}
               onInvalidDraft={showInvalid}
             />
           ) : (
             <div className="grid gap-6">
-              <TestConsole agentId={null} getDraft={getDraft} onInvalidDraft={showInvalid} />
+              <TestConsole agentId={null} role={formRole} getDraft={getDraft} onInvalidDraft={showInvalid} />
               <Alert>
                 <AlertDescription>{t("saveFirst")}</AlertDescription>
               </Alert>

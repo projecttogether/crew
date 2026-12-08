@@ -123,6 +123,19 @@ describe("testFromResult", () => {
     });
   });
 
+  it("expects a note or a draft, and keeps the mention", () => {
+    expect(
+      testFromResult("PDF export?", { ...base, outcome: "note", sources: [], citedRefs: [] }),
+    ).toMatchObject({ expectation: "note", mentioned: false });
+    expect(
+      testFromResult(
+        "Create an issue for it",
+        { ...base, outcome: "drafted", sources: [], citedRefs: [] },
+        true,
+      ),
+    ).toMatchObject({ expectation: "draft", expectedUrl: null, mentioned: true });
+  });
+
   it("expects silence, or a headline, when the agent showed it", () => {
     for (const outcome of ["silent", "headline"] as const) {
       expect(testFromResult("Thanks!", { ...base, outcome, sources: [], citedRefs: [] })).toEqual({
