@@ -89,6 +89,9 @@ function agentInput(overrides: Partial<AgentInput> = {}): AgentInput {
     readImages: false,
     channels: [],
     knowledgeSourceIds: [],
+    role: "support",
+    githubRepository: null,
+    contextFiles: [],
     ...overrides,
   };
 }

@@ -27,6 +27,7 @@ function agent(overrides: Partial<AgentRuntime> = {}): AgentRuntime {
     id: AGENT_ID,
     name: "IT support",
     enabled: true,
+    role: "support",
     instructions: "",
     replyMode: "questions",
     followUpsInThreads: false,
@@ -41,6 +42,7 @@ function agent(overrides: Partial<AgentRuntime> = {}): AgentRuntime {
     main: null,
     fallback: null,
     sources: [],
+    repository: null,
     ...overrides,
   };
 }
@@ -196,6 +198,24 @@ describe("handleMessage", () => {
     expect(run).toHaveBeenCalledWith(
       expect.objectContaining({ question: "which printer?", mentioned: true }),
     );
+  });
+
+  it("as a Product Owner answers only mentions, whatever the stored reply settings say", async () => {
+    const slack = fakeSlack();
+    const run = vi.fn(async () => result());
+    const owner = agent({ role: "product_owner", followUpsInThreads: true, headlineThreads: true });
+    const deps = { db: getDb(), slack: slack.port, config: () => botConfig(owner), runPipeline: run };
+    const root = message({ text: `<@${BOT}> is the chart on the roadmap?` });
+    await handleMessage(deps, message({ text: "Is the chart on the roadmap?" }));
+    expect(run).not.toHaveBeenCalled();
+    await handleMessage(deps, root);
+    expect(run).toHaveBeenCalledTimes(1);
+    // No follow-ups without a mention, even in a thread it answered.
+    await handleMessage(deps, message({ thread_ts: root.ts, text: "And the export?" }));
+    expect(run).toHaveBeenCalledTimes(1);
+    await handleMessage(deps, message({ thread_ts: root.ts, text: `<@${BOT}> and the export?` }));
+    expect(run).toHaveBeenCalledTimes(2);
+    expect(slack.posted.map((post) => post.text)).not.toContain("One message, please.");
   });
 
   it("answers thread replies with a mention, and follow-ups only when enabled", async () => {

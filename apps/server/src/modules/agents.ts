@@ -7,6 +7,7 @@ import {
   previewInputSchema,
   type Agent,
   type AgentInput,
+  type AgentRole,
   type AgentTest,
   type AgentTestInput,
   type AgentUpdate,
@@ -35,6 +36,7 @@ import { idParam, jsonBody, requireUser } from "../http/middleware";
 import { loadAgentRuntimes, runtimeFromInput } from "../agent/runtime";
 import { runPipeline, type AgentRuntime, type PipelineResult } from "../agent/pipeline";
 import { linkedPages, pageOf, replyFor } from "../agent/reply";
+import { repositoryStatus } from "../github/snapshot";
 import { channelNames } from "../slack/web";
 import { isoRequired, iso } from "./util";
 
@@ -59,6 +61,7 @@ async function toAgents(db: DbOrTx, rows: Row[]): Promise<Agent[]> {
     id: row.id,
     name: row.name,
     enabled: row.enabled,
+    role: row.role as AgentRole,
     instructions: row.instructions,
     providerId: row.providerId,
     model: row.model,
@@ -78,6 +81,8 @@ async function toAgents(db: DbOrTx, rows: Row[]): Promise<Agent[]> {
       .filter((channel) => channel.agentId === row.id)
       .map((channel) => ({ id: channel.channelId, name: channel.channelName })),
     knowledgeSourceIds: links.filter((link) => link.agentId === row.id).map((link) => link.knowledgeSourceId),
+    githubRepository: row.githubRepository,
+    contextFiles: row.contextFiles,
     version: row.version,
     createdAt: isoRequired(row.createdAt),
     updatedAt: isoRequired(row.updatedAt),
@@ -175,9 +180,11 @@ async function writeLinks(tx: Tx, agentId: string, input: AgentInput, names: Map
 }
 
 function columns(input: AgentInput) {
+  const productOwner = input.role === "product_owner";
   return {
     name: input.name,
     enabled: input.enabled,
+    role: input.role,
     instructions: input.instructions,
     providerId: input.providerId,
     model: input.model,
@@ -192,6 +199,9 @@ function columns(input: AgentInput) {
     displayName: input.displayName,
     iconUrl: input.iconUrl,
     readImages: input.readImages,
+    // A support agent keeps no repository; its context files keep their value for a later switch.
+    githubRepository: productOwner ? input.githubRepository : null,
+    contextFiles: input.contextFiles,
   };
 }
 
@@ -645,6 +655,21 @@ router.delete("/agents/:id", async (c) => {
   const actor = requireUser(c);
   await deleteAgent(actor, idParam(c));
   return c.json({ ok: true });
+});
+
+/**
+ * A Product Owner's repository as this process reads it: the snapshot's
+ * commit, time and files, or why it could not be read. Checks for a newer
+ * commit at most every 10 minutes.
+ */
+router.get("/agents/:id/repository", async (c) => {
+  requireUser(c);
+  const id = idParam(c);
+  const db = getDb();
+  await loadAgent(db, id);
+  const [runtime] = await loadAgentRuntimes(db, id);
+  if (!runtime?.repository) throw new AppError(409, "no_repository", "This agent has no repository");
+  return c.json(await repositoryStatus(runtime.repository));
 });
 
 router.post("/agents/:id/preview", async (c) => {

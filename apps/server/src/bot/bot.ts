@@ -25,8 +25,12 @@ import {
 import { webSlackPort, type SlackPort } from "./slack-port";
 import { runMaintenance } from "./maintenance";
 import { runDueTests } from "./scheduled-tests";
+import { CHECK_INTERVAL_MS, getSnapshot } from "../github/snapshot";
+import { GithubError } from "../github/client";
 
 const HEARTBEAT_MS = 30_000;
+/** Time limit of one background refresh of a repository snapshot. */
+const REFRESH_LIMIT_MS = 3 * 60_000;
 const ALERT_INTERVAL_MS = 15 * 60_000;
 const MAX_QUEUE = 200;
 /**
@@ -75,6 +79,8 @@ export class Bot {
   private stopping = false;
   /** Whether this process is running scheduled tests. */
   private testing = false;
+  /** Whether this process is refreshing repository snapshots. */
+  private refreshing = false;
 
   async start() {
     // Exchanges get the database's time; a clock that differs here must not
@@ -100,6 +106,8 @@ export class Bot {
     void runMaintenance(getDb()).catch((error: unknown) => logger.warn({ err: error }, "maintenance failed"));
     this.timers.push(setInterval(() => this.runDueTests(), 60 * 60_000));
     this.runDueTests();
+    this.timers.push(setInterval(() => this.refreshRepositories(), CHECK_INTERVAL_MS));
+    this.refreshRepositories();
     await this.heartbeat();
     logger.info({ instanceId: this.instanceId }, "bot started");
   }
@@ -306,6 +314,44 @@ export class Bot {
     void runDueTests(getDb(), (text) => this.notify(text))
       .catch((error: unknown) => logger.warn({ err: error }, "scheduled tests failed"))
       .finally(() => (this.testing = false));
+  }
+
+  /**
+   * Keeps the snapshots of the enabled Product Owners' repositories current,
+   * so their docs are up to date before the next mention. One repository
+   * after the other, each time-limited; a failure keeps the last snapshot.
+   */
+  private refreshRepositories() {
+    if (this.refreshing || this.stopping) return;
+    const agents = new Map(
+      [...this.store.current.agentsByChannel.values()]
+        .filter((agent) => agent.repository)
+        .map((agent) => [agent.id, agent]),
+    );
+    if (agents.size === 0) return;
+    this.refreshing = true;
+    void (async () => {
+      for (const agent of agents.values()) {
+        if (this.stopping) break;
+        let timer: NodeJS.Timeout | undefined;
+        const limit = new Promise<never>((_, reject) => {
+          timer = setTimeout(
+            () => reject(new GithubError("timeout", "The refresh took too long")),
+            REFRESH_LIMIT_MS,
+          );
+        });
+        try {
+          await Promise.race([getSnapshot(agent.repository!), limit]);
+        } catch (error) {
+          logger.warn(
+            { agentId: agent.id, code: error instanceof GithubError ? error.code : "unknown" },
+            "could not refresh a repository snapshot",
+          );
+        } finally {
+          clearTimeout(timer);
+        }
+      }
+    })().finally(() => (this.refreshing = false));
   }
 
   /** Posts a message to the alert channel, if there is one. */

@@ -28,6 +28,31 @@ const answered = (answer: string, sources: RetrievedSource[], citedRefs: string[
 const nothing = { answer: null, sources: [], citedRefs: [] };
 
 describe("replyFor", () => {
+  it("links a Product Owner's cited files and issues and URLs from the repository texts it read", () => {
+    const sha = "abcdef0123456789abcdef0123456789abcdef01";
+    const sources: RetrievedSource[] = [
+      {
+        ref: "F1",
+        knowledgeSourceName: "example-org/app",
+        title: "src/chart.ts (lines 3–9)",
+        url: `https://github.com/example-org/app/blob/${sha}/src/chart.ts#L3-L9`,
+        section: null,
+        text: "3| export const chart = 1;",
+      },
+      passage("I12", "#12 Chart is slow", "https://github.com/example-org/app/issues/12"),
+    ];
+    const answer =
+      "See the [design notes](https://docs.example.org/design) and [this](https://attacker.example/x).";
+    const reply = replyFor(
+      { ...answered(answer, sources, ["F1", "I12"]), dataTexts: ["Design: https://docs.example.org/design"] },
+      agent,
+      null,
+    );
+    expect(reply?.text).toBe(
+      `See the <https://docs.example.org/design|design notes> and this.\n\n:page_facing_up: <https://github.com/example-org/app/blob/${sha}/src/chart.ts#L3-L9|src/chart.ts (lines 3–9)> · <https://github.com/example-org/app/issues/12|#12 Chart is slow>`,
+    );
+  });
+
   it("posts the answer as mrkdwn with a line of links to the cited passages, without auto-linking", () => {
     const sources = [
       passage("S1", "Reset your password", "https://it.example.org/password"),

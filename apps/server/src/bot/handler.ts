@@ -86,6 +86,8 @@ export async function shouldConsider(
   const mentions = mentionsOf(text);
   const mentioned = Boolean(botUserId && mentions.includes(botUserId));
   const no = { consider: false, mentioned, underHeadline: false, headlinePending: false };
+  // A Product Owner answers when mentioned, top-level or in a thread, and nothing else.
+  if (agent.role === "product_owner") return { ...no, consider: mentioned };
   const isReply = Boolean(event.thread_ts && event.thread_ts !== event.ts);
   if (!isReply) return { ...no, consider: mentioned || agent.replyMode === "questions" };
   if (mentioned) return { ...no, consider: true };

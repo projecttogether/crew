@@ -8,6 +8,9 @@ import {
   type LlmClient,
   type ProviderConnection,
 } from "../llm";
+import { clearSnapshotsForTests } from "../github/snapshot";
+import { tarball } from "../test/github";
+import { FINAL_ANSWER } from "./tool-loop";
 import { runPipeline, type AgentRuntime } from "./pipeline";
 
 type Reply = Record<string, unknown> | Error;
@@ -53,6 +56,7 @@ function agent(overrides: Partial<AgentRuntime> = {}): AgentRuntime {
     id: "00000000-0000-4000-8000-000000000001",
     name: "IT support",
     enabled: true,
+    role: "support",
     instructions: "Answer IT questions.",
     replyMode: "questions",
     followUpsInThreads: false,
@@ -67,6 +71,7 @@ function agent(overrides: Partial<AgentRuntime> = {}): AgentRuntime {
     main: { connection: connection("Main"), model: "main-model" },
     fallback: null,
     sources: [{ id: "s1", name: "IT KB", config: DEFAULT_SEARCH_API_CONFIG, secret: "t" }],
+    repository: null,
     ...overrides,
   };
 }
@@ -242,5 +247,101 @@ describe("runPipeline", () => {
     const second = calls[1]!.request.messages[0]!.content;
     expect(second.some((part) => part.type === "image")).toBe(false);
     expect((second[0] as { text: string }).text).toContain("The person attached an image.");
+  });
+});
+
+describe("runPipeline for a Product Owner", () => {
+  const SHA = "abcdef0123456789abcdef0123456789abcdef01";
+  const API = "https://api.github.com/repos/example-org/app";
+  const owner = () =>
+    agent({
+      role: "product_owner",
+      name: "App PO",
+      sources: [],
+      repository: {
+        owner: "example-org",
+        name: "app",
+        credentials: null,
+        contextFiles: ["docs/VISION.md", "CONTEXT.md"],
+      },
+    });
+
+  beforeEach(() => {
+    clearSnapshotsForTests();
+    const archive = tarball([
+      {
+        path: "example-org-app-abcdef0/docs/VISION.md",
+        content: "We help teams. See https://docs.example.org/vision\n",
+      },
+      { path: "example-org-app-abcdef0/src/chart.ts", content: "export const planetary = 1;\n" },
+    ]);
+    fetchMock.mockImplementation(async (request) => {
+      const url = String(request);
+      if (url === API) return Response.json({ default_branch: "main" });
+      if (url === `${API}/commits/main`) return new Response(SHA);
+      if (url === `${API}/tarball/${SHA}`)
+        return new Response(null, {
+          status: 302,
+          headers: { location: "https://codeload.example.org/app.tar.gz" },
+        });
+      if (url === "https://codeload.example.org/app.tar.gz") return new Response(new Uint8Array(archive));
+      return new Response("{}", { status: 404 });
+    });
+  });
+
+  it("answers with the repository's tools, without triage, and links to the cited lines", async () => {
+    const calls = fakeModels({});
+    toolTurns = [
+      [{ id: "1", name: "search_code", input: { query: "planetary" } }],
+      [{ id: "2", name: "read_file", input: { path: "src/chart.ts" } }],
+      [
+        {
+          id: "3",
+          name: FINAL_ANSWER,
+          input: {
+            status: "answered",
+            answer: "The chart lives in src/chart.ts [F2].",
+            citedRefs: ["F2", "F9"],
+          },
+        },
+      ],
+    ];
+    const result = await runPipeline(
+      input({ agent: owner(), question: "Where is the planetary chart?", mentioned: true }),
+    );
+    expect(result).toMatchObject({
+      outcome: "answered",
+      answer: "The chart lives in src/chart.ts [F2].",
+      citedRefs: ["F2"],
+      searchQueries: ['search_code "planetary"', "read_file src/chart.ts"],
+      usage: { inputTokens: 150, outputTokens: 15 },
+    });
+    expect(calls.map((call) => call.request.schemaName)).toEqual(["tools", "tools", "tools"]);
+    const prompt = JSON.stringify(calls[0]!.request.messages[0]);
+    expect(prompt).toContain('<file path=\\"docs/VISION.md\\" ref=\\"F1\\">');
+    expect(prompt).toContain("Not in the repository: CONTEXT.md.");
+    expect(result.sources.map((source) => [source.ref, source.url])).toEqual([
+      ["F1", `https://github.com/example-org/app/blob/${SHA}/docs/VISION.md#L1-L1`],
+      ["F2", `https://github.com/example-org/app/blob/${SHA}/src/chart.ts#L1-L1`],
+    ]);
+    expect(result.dataTexts?.join("\n")).toContain("https://docs.example.org/vision");
+  });
+
+  it("reports no answer when the model finds none", async () => {
+    fakeModels({});
+    toolTurns = [
+      [{ id: "1", name: FINAL_ANSWER, input: { status: "no_answer", answer: "", citedRefs: [] } }],
+    ];
+    expect(await runPipeline(input({ agent: owner(), mentioned: true }))).toMatchObject({
+      outcome: "no_answer",
+    });
+  });
+
+  it("reports an error when the repository cannot be read", async () => {
+    fakeModels({});
+    fetchMock.mockImplementation(async () => new Response("{}", { status: 404 }));
+    const result = await runPipeline(input({ agent: owner(), mentioned: true }));
+    expect(result).toMatchObject({ outcome: "error", answer: null });
+    expect(result.error).toContain("example-org/app was not found");
   });
 });
