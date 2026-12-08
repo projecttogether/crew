@@ -16,6 +16,8 @@ import {
   claimDueThreads,
   compareTs,
   QUIET_MS,
+  recordThreadActivity,
+  releaseClaim,
   type ClaimedWatch,
   type WatchDeps,
 } from "./thread-watch";
@@ -126,7 +128,7 @@ let unique = 0;
 
 async function insertWatch(
   values: Partial<typeof threadWatches.$inferInsert> & { minutesQuiet?: number } = {},
-): Promise<ClaimedWatch> {
+): Promise<Omit<ClaimedWatch, "claimedAt">> {
   const { minutesQuiet = 11, ...rest } = values;
   unique += 1;
   const lastMessageTs = rest.lastMessageTs ?? tsAgo(minutesQuiet, 1000 + unique);
@@ -457,6 +459,37 @@ describe("checkThread", () => {
     expect(slack.posted).toEqual([]);
     const notes = await getDb().select().from(exchanges).where(eq(exchanges.messageTs, thread[1]!.ts));
     expect(notes[0]).toMatchObject({ outcome: "silent", reason: "The agent spoke in the thread meanwhile" });
+  });
+
+  it("stores and posts nothing when someone wrote during the check", async () => {
+    const thread = [person("UANNA", 30, "Could the chart export as PDF?", 1), person("UBEN", 12, "Hmm")];
+    const { watch, slack, deps, runCheck } = await setup(thread);
+    const newer = tsAgo(0);
+    runCheck.mockImplementationOnce(async () => {
+      await recordThreadActivity(getDb(), agent(), { channel: CHANNEL, ts: newer, thread_ts: thread[0]!.ts });
+      return checkResult();
+    });
+    await checkThread(deps, watch);
+    expect(slack.posted).toEqual([]);
+    expect(await getDb().select().from(exchanges)).toEqual([]);
+    // Checked again once it is quiet.
+    expect((await watchRows())[0]).toMatchObject({ lastMessageTs: newer, checkedTs: null, claimedAt: null });
+  });
+
+  it("does nothing once another process took the thread over", async () => {
+    const thread = [person("UANNA", 30, "Could the chart export as PDF?", 1), person("UBEN", 12, "Hmm")];
+    const { watch, slack, deps, runCheck } = await setup(thread);
+    const takenOver = new Date(watch.claimedAt.getTime() + 1);
+    runCheck.mockImplementationOnce(async () => {
+      // The claim counted as abandoned, and another process claimed the thread.
+      await getDb().update(threadWatches).set({ claimedAt: takenOver }).where(eq(threadWatches.id, watch.id));
+      return checkResult();
+    });
+    await checkThread(deps, watch);
+    expect(slack.posted).toEqual([]);
+    expect(await getDb().select().from(exchanges)).toEqual([]);
+    await releaseClaim(getDb(), watch);
+    expect((await watchRows())[0]).toMatchObject({ checkedTs: null, claimedAt: takenOver });
   });
 
   it("alerts on a model error and posts nothing", async () => {

@@ -91,6 +91,8 @@ export type ClaimedWatch = {
   channelId: string;
   threadTs: string;
   lastMessageTs: string;
+  /** The claim's time: while the row still has it, the thread is this process's. */
+  claimedAt: Date;
 };
 
 const interval = (ms: number) => sql`(${ms} * interval '1 millisecond')`;
@@ -100,7 +102,8 @@ const interval = (ms: number) => sql`(${ms} * interval '1 millisecond')`;
  * QUIET_MS, with messages newer than the last check, at most
  * MAX_WATCH_AGE_MS old, not noted, and the agent has not spoken there. Rows
  * another process is claiming are skipped (row locks), and a claim older
- * than CLAIM_TIMEOUT_MS counts as abandoned. Times are the database's.
+ * than CLAIM_TIMEOUT_MS counts as abandoned. Times are the database's (the
+ * claim's in milliseconds, so that it compares exactly).
  */
 export async function claimDueThreads(db: Db, agentIds: string[], limit: number): Promise<ClaimedWatch[]> {
   if (agentIds.length === 0 || limit <= 0) return [];
@@ -135,30 +138,35 @@ export async function claimDueThreads(db: Db, agentIds: string[], limit: number)
       .limit(limit)
       .for("update", { skipLocked: true });
     if (due.length === 0) return [];
-    await tx
+    const [claim] = await tx
       .update(threadWatches)
-      .set({ claimedAt: sql`now()` })
+      .set({ claimedAt: sql`date_trunc('milliseconds', now())` })
       .where(
         inArray(
           threadWatches.id,
           due.map((watch) => watch.id),
         ),
-      );
-    return due;
+      )
+      .returning({ claimedAt: threadWatches.claimedAt });
+    return due.map((watch) => ({ ...watch, claimedAt: claim!.claimedAt! }));
   });
 }
 
+/** The watch's row while this process still holds its claim (none once another process took it over). */
+const stillClaimed = (watch: Pick<ClaimedWatch, "id" | "claimedAt">) =>
+  and(eq(threadWatches.id, watch.id), eq(threadWatches.claimedAt, watch.claimedAt));
+
 /** Gives a claimed thread back unchecked (the bot is stopping): the next look takes it up. */
-export async function releaseClaim(db: DbOrTx, watchId: string) {
-  await db.update(threadWatches).set({ claimedAt: null }).where(eq(threadWatches.id, watchId));
+export async function releaseClaim(db: DbOrTx, watch: Pick<ClaimedWatch, "id" | "claimedAt">) {
+  await db.update(threadWatches).set({ claimedAt: null }).where(stillClaimed(watch));
 }
 
 /** Marks a thread as checked up to `checkedTs`, and gives up the claim. */
-async function settle(db: DbOrTx, watchId: string, checkedTs: string) {
+async function settle(db: DbOrTx, watch: ClaimedWatch, checkedTs: string) {
   await db
     .update(threadWatches)
     .set({ checkedTs, claimedAt: null, updatedAt: sql`now()` })
-    .where(eq(threadWatches.id, watchId));
+    .where(stillClaimed(watch));
 }
 
 /** Deletes the watches of threads quiet for longer than MAX_WATCH_AGE_MS. */
@@ -216,9 +224,12 @@ export function discussionOf(people: SlackThreadMessage[], botUserId: string): D
  * call where the agent spoke or was mentioned, otherwise runs the gate and,
  * when it speaks, the note. The outcome is stored (exchange row, watch
  * checked) before the note is posted, so a restart never posts it twice;
- * after posting, the watch is marked as noted. The exchange's message ts is
- * the newest person message the check read: never a mention of the bot (a
- * thread with one is skipped), so a note never collides with an answer.
+ * after posting, the watch is marked as noted. Nothing is stored or posted
+ * when another process took the thread over (its claim changed) or someone
+ * wrote in it during the check (checked again once it is quiet). The
+ * exchange's message ts is the newest person message the check read: never
+ * a mention of the bot (a thread with one is skipped), so a note never
+ * collides with an answer.
  */
 export async function checkThread(deps: WatchDeps, watch: ClaimedWatch): Promise<void> {
   const { db } = deps;
@@ -227,11 +238,11 @@ export async function checkThread(deps: WatchDeps, watch: ClaimedWatch): Promise
   const botUserId = current.slack?.botUserId ?? null;
   if (!botUserId) {
     // Without its own user ID the bot cannot tell its messages: try again later.
-    await releaseClaim(db, watch.id);
+    await releaseClaim(db, watch);
     return;
   }
   if (!agent || agent.id !== watch.agentId || !agent.watchThreads) {
-    await settle(db, watch.id, watch.lastMessageTs);
+    await settle(db, watch, watch.lastMessageTs);
     return;
   }
   let thread: SlackThreadMessage[] | null;
@@ -243,7 +254,7 @@ export async function checkThread(deps: WatchDeps, watch: ClaimedWatch): Promise
     return;
   }
   if (!thread) {
-    await settle(db, watch.id, watch.lastMessageTs);
+    await settle(db, watch, watch.lastMessageTs);
     return;
   }
   const people = thread.filter(
@@ -264,14 +275,14 @@ export async function checkThread(deps: WatchDeps, watch: ClaimedWatch): Promise
       ts: newest,
       thread_ts: watch.threadTs,
     });
-    await releaseClaim(db, watch.id);
+    await releaseClaim(db, watch);
     return;
   }
   const spoke = thread.some((message) => message.userId === botUserId);
   const mentioned = people.some((message) => message.text.includes(`<@${botUserId}>`));
   const messages = discussionOf(people, botUserId);
   if (spoke || mentioned || messages.length === 0 || !newest) {
-    await settle(db, watch.id, checkedTs);
+    await settle(db, watch, checkedTs);
     return;
   }
 
@@ -284,11 +295,18 @@ export async function checkThread(deps: WatchDeps, watch: ClaimedWatch): Promise
 
   const stored = await db.transaction(async (tx) => {
     // One check at a time per thread; the agent may have spoken meanwhile (a mention).
-    await tx
-      .select({ id: threadWatches.id })
+    const [latest] = await tx
+      .select({ lastMessageTs: threadWatches.lastMessageTs, claimedAt: threadWatches.claimedAt })
       .from(threadWatches)
       .where(eq(threadWatches.id, watch.id))
       .for("update");
+    // Another process took the thread over: it is that one's now.
+    if (!latest || latest.claimedAt?.getTime() !== watch.claimedAt.getTime()) return "not_claimed";
+    // Someone wrote during the check: checked again once the thread is quiet.
+    if (compareTs(latest.lastMessageTs, checkedTs) > 0) {
+      await releaseClaim(tx, watch);
+      return "new_activity";
+    }
     const meanwhile = await tx.execute<{ spoke: boolean }>(
       sql`select ${agentSpoke(agent.id, watch.channelId, watch.threadTs)} as spoke`,
     );
@@ -321,9 +339,16 @@ export async function checkThread(deps: WatchDeps, watch: ClaimedWatch): Promise
       })
       .onConflictDoNothing()
       .returning({ id: exchanges.id, outcome: exchanges.outcome });
-    await settle(tx, watch.id, checkedTs);
+    await settle(tx, watch, checkedTs);
     return row ?? null;
   });
+  if (stored === "not_claimed" || stored === "new_activity") {
+    logger.info(
+      { agentId: agent.id, channelId: watch.channelId, outcome: stored },
+      "dropped the check of a quiet thread",
+    );
+    return;
+  }
   logger.info(
     { agentId: agent.id, channelId: watch.channelId, outcome: stored?.outcome ?? "duplicate" },
     "checked a quiet thread",

@@ -362,7 +362,7 @@ export class Bot {
       .then((watches) => {
         for (const watch of watches) {
           this.enqueue(async () => {
-            if (this.stopping) await releaseClaim(getDb(), watch.id);
+            if (this.stopping) await releaseClaim(getDb(), watch);
             else await checkThread(deps, watch);
           });
         }
