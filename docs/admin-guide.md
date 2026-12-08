@@ -267,6 +267,17 @@ answer, the pages don't hold the answer.
 Every change in the admin interface is listed in the **Audit log**, without
 secrets.
 
+## Showing Crew to others
+
+**Hide data** at the top right blurs who people are and what they wrote:
+names, email addresses and Slack users; questions, answers, reasons and
+sources of conversations; saved tests and their last answers; the agents'
+instructions and messages; the audit log's entries. Agents, channels,
+outcomes and numbers stay readable. It stays on in this browser, also after
+a reload and in other tabs, until it is switched off. It only changes what
+the screen shows; the data is still in the page. A question asked under
+**Test** and its answer are not blurred, so that a live test can be shown.
+
 ## Version
 
 The overview page and **My settings → About** show the version that runs:

@@ -42,10 +42,16 @@ export function AuditPage(props: { page: number; onPage: (page: number) => void 
                       {format.dateTime(entry.createdAt)}
                     </TableCell>
                     <TableCell className="align-top break-all whitespace-normal">
-                      {entry.actorEmail ?? <span className="text-muted-foreground">{t("system")}</span>}
+                      {entry.actorEmail ? (
+                        <span data-sensitive>{entry.actorEmail}</span>
+                      ) : (
+                        <span className="text-muted-foreground">{t("system")}</span>
+                      )}
                     </TableCell>
                     <TableCell className="min-w-64 align-top whitespace-normal">
-                      <div className="break-words">{entry.summary}</div>
+                      <div className="break-words" data-sensitive>
+                        {entry.summary}
+                      </div>
                       <div className="text-muted-foreground font-mono text-xs">{entry.action}</div>
                     </TableCell>
                   </TableRow>

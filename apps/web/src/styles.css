@@ -1,2 +1,19 @@
 @import "tailwindcss";
 @import "./components/ui/styles.css";
+
+/*
+ * "Hide data" (lib/hide-data.ts): blurs who people are and what they wrote.
+ * Text fields keep a sharp border; only their text is blurred, and the caret
+ * shows where typing goes.
+ */
+:root[data-hide-data] [data-sensitive] {
+  filter: blur(0.45em);
+  user-select: none;
+}
+:root[data-hide-data] :is(input, textarea)[data-sensitive] {
+  filter: none;
+  color: transparent;
+  text-shadow: 0 0 0.6em var(--foreground);
+  caret-color: var(--foreground);
+  user-select: text;
+}

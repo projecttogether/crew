@@ -53,18 +53,22 @@ function Details({ exchange }: { exchange: Exchange }) {
       </div>
       <Section title={t("question")}>
         {exchange.question !== null ? (
-          <p className="text-sm break-words whitespace-pre-wrap">{exchange.question}</p>
+          <p className="text-sm break-words whitespace-pre-wrap" data-sensitive>
+            {exchange.question}
+          </p>
         ) : (
           <p className="text-muted-foreground text-sm italic">{t("removed")}</p>
         )}
         {exchange.slackUserId ? (
-          <p className="text-muted-foreground text-xs">{t("askedBy", { user: exchange.slackUserId })}</p>
+          <p className="text-muted-foreground text-xs" data-sensitive>
+            {t("askedBy", { user: exchange.slackUserId })}
+          </p>
         ) : null}
       </Section>
       <Section title={t("answer")}>
         {exchange.answer !== null ? (
           <div className="rounded-md border p-3">
-            <SlackMessage text={exchange.answer} />
+            <SlackMessage text={exchange.answer} data-sensitive />
           </div>
         ) : (
           <p className="text-muted-foreground text-sm italic">
@@ -74,7 +78,9 @@ function Details({ exchange }: { exchange: Exchange }) {
       </Section>
       {exchange.reason ? (
         <Section title={t("reason")}>
-          <p className="text-muted-foreground text-sm">{exchange.reason}</p>
+          <p className="text-muted-foreground text-sm" data-sensitive>
+            {exchange.reason}
+          </p>
         </Section>
       ) : null}
       {exchange.error ? (
@@ -85,7 +91,7 @@ function Details({ exchange }: { exchange: Exchange }) {
       ) : null}
       <Section title={t("sources")}>
         {exchange.sources.length ? (
-          <ul className="grid list-disc gap-1 pl-5 text-sm">
+          <ul className="grid list-disc gap-1 pl-5 text-sm" data-sensitive>
             {exchange.sources.map((source, index) => (
               <li key={index} className="break-words">
                 {source.url ? (

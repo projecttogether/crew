@@ -343,6 +343,7 @@ export function AgentSettings(props: { form: AgentForm; agent: Agent | null; del
             id={`${id}-instructions`}
             rows={12}
             className="min-h-48 font-mono text-sm"
+            data-sensitive
             aria-invalid={errors.instructions ? true : undefined}
             aria-describedby={`${id}-instructions-hint`}
             {...form.register("instructions")}
@@ -584,6 +585,7 @@ export function AgentSettings(props: { form: AgentForm; agent: Agent | null; del
               id={`${id}-escalation`}
               rows={3}
               maxLength={1000}
+              data-sensitive
               aria-invalid={errors.escalationMessage ? true : undefined}
               {...form.register("escalationMessage")}
             />
@@ -612,6 +614,7 @@ export function AgentSettings(props: { form: AgentForm; agent: Agent | null; del
                   id={`${id}-headline-message`}
                   rows={3}
                   maxLength={1000}
+                  data-sensitive
                   aria-invalid={errors.headlineMessage ? true : undefined}
                   {...form.register("headlineMessage")}
                 />

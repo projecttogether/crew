@@ -50,10 +50,16 @@ function UserRow({ user, onDelete }: { user: User; onDelete: () => void }) {
     <TableRow>
       <TableCell className="max-w-72 whitespace-normal">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="font-medium break-words">{label}</span>
+          <span className="font-medium break-words" data-sensitive>
+            {label}
+          </span>
           {isMe ? <Badge variant="outline">{t("you")}</Badge> : null}
         </div>
-        {user.name ? <div className="text-muted-foreground text-xs break-all">{user.email}</div> : null}
+        {user.name ? (
+          <div className="text-muted-foreground text-xs break-all" data-sensitive>
+            {user.email}
+          </div>
+        ) : null}
         {locked ? (
           <div className="text-muted-foreground mt-1 flex items-center gap-1 text-xs">
             <Lock className="size-3" aria-hidden />

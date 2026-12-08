@@ -63,11 +63,21 @@ function Lines({ lines }: { lines: Inline[][] }) {
 }
 
 /** A Slack message (mrkdwn) shown about as Slack shows it. */
-export function SlackMessage({ text, className }: { text: string; className?: string }) {
+export function SlackMessage({
+  text,
+  className,
+  ...props
+}: {
+  text: string;
+  className?: string;
+  /** Blurred while "Hide data" is on (lib/hide-data.ts). */
+  "data-sensitive"?: boolean;
+}) {
   return (
     <div
       className={cn("grid gap-2 text-sm leading-relaxed break-words", className)}
       data-testid="slack-message"
+      {...props}
     >
       {parseMrkdwn(text).map((block, index) => {
         switch (block.type) {

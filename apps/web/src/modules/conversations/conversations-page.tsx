@@ -168,6 +168,7 @@ export function ConversationsPage(props: {
                       <button
                         type="button"
                         className="focus-visible:ring-ring/50 line-clamp-2 rounded-sm text-left outline-none focus-visible:ring-[3px]"
+                        data-sensitive
                         aria-label={`${t("open")}: ${exchange.question ? mrkdwnToText(exchange.question).slice(0, 80) : t("removed")}`}
                         onClick={(event) => {
                           event.stopPropagation();

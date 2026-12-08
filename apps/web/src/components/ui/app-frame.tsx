@@ -164,11 +164,11 @@ function UserMenu(props: {
   const person = (
     <>
       {/* Decoration: the name and email next to it are the button's name (WCAG 2.5.3). */}
-      <Avatar className="size-8 rounded-lg" aria-hidden="true">
+      <Avatar className="size-8 rounded-lg" aria-hidden="true" data-sensitive>
         {user.image ? <AvatarImage src={user.image} alt="" /> : null}
         <AvatarFallback className="rounded-lg">{initials(user.name)}</AvatarFallback>
       </Avatar>
-      <span className="grid flex-1 text-left text-sm leading-tight">
+      <span className="grid flex-1 text-left text-sm leading-tight" data-sensitive>
         <span className="truncate font-medium">{user.name}</span>
         {user.email ? <span className="text-muted-foreground truncate text-xs">{user.email}</span> : null}
       </span>
@@ -191,7 +191,7 @@ function UserMenu(props: {
         align="end"
         sideOffset={4}
       >
-        <DropdownMenuLabel className="font-normal">
+        <DropdownMenuLabel className="font-normal" data-sensitive>
           <div className="truncate text-sm font-medium">{user.name}</div>
           {user.email || user.detail ? (
             <div className="text-muted-foreground truncate text-xs">

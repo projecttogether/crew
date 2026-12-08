@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { AppFrame, type FrameLink, type NavGroup } from "@/components/ui/app-frame";
 import { AppIcon, SidebarOrganization } from "@/components/brand";
+import { HideDataButton } from "@/components/hide-data-button";
 import { useMe } from "@/hooks/use-me";
 import { useTheme } from "@/lib/theme";
 import { authClient } from "@/lib/auth-client";
@@ -96,6 +97,7 @@ export function AppLayout() {
       settingsHref={PREFERENCES_PATH}
       onSignOut={() => void signOut()}
       breadcrumbs={breadcrumbs}
+      headerEnd={<HideDataButton />}
     >
       <Outlet />
     </AppFrame>
