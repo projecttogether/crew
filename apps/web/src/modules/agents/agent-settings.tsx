@@ -4,11 +4,12 @@ import { Controller, useWatch, type UseFormReturn } from "react-hook-form";
 import { RefreshCw, RotateCcw } from "lucide-react";
 import {
   AGENT_ROLES,
-  DEFAULT_INSTRUCTIONS,
+  defaultInstructions,
   NO_ANSWER_MODES,
   REPLY_MODES,
   type Agent,
   type AgentInput,
+  type AgentRole,
 } from "@crew/shared/api/agents";
 import { PROVIDER_LABELS } from "@crew/shared/api/providers";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -288,7 +289,17 @@ export function AgentSettings(props: { form: AgentForm; agent: Agent | null; del
               <FieldLegend variant="label" className="mb-1">
                 {t("agentRole")}
               </FieldLegend>
-              <RadioGroup value={field.value} onValueChange={field.onChange}>
+              <RadioGroup
+                value={field.value}
+                onValueChange={(value) => {
+                  // Unchanged default instructions follow the role.
+                  if (form.getValues("instructions") === defaultInstructions(field.value))
+                    form.setValue("instructions", defaultInstructions(value as AgentRole), {
+                      shouldDirty: true,
+                    });
+                  field.onChange(value);
+                }}
+              >
                 {AGENT_ROLES.map((item) => (
                   <Field key={item} orientation="horizontal">
                     <RadioGroupItem value={item} id={`${id}-role-${item}`} />
@@ -322,7 +333,7 @@ export function AgentSettings(props: { form: AgentForm; agent: Agent | null; del
               type="button"
               variant="ghost"
               size="sm"
-              onClick={() => form.setValue("instructions", DEFAULT_INSTRUCTIONS, { shouldDirty: true })}
+              onClick={() => form.setValue("instructions", defaultInstructions(role), { shouldDirty: true })}
             >
               <RotateCcw />
               {t("resetInstructions")}

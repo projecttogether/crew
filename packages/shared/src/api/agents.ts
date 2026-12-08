@@ -203,6 +203,17 @@ Answer questions about our IT tools and accounts, such as passwords, email, lapt
 Stay silent on messages that are not questions for you: thanks, chat between colleagues, announcements, and requests that a person must carry out (for example "please create an account for …").
 Keep answers short: a few sentences or steps.`;
 
+/** Default instructions for a new Product Owner agent. */
+export const DEFAULT_PRODUCT_OWNER_INSTRUCTIONS = `You are the product owner of our product in this Slack channel.
+
+When the team discusses features, bugs or plans, give them context: the product's vision and roadmap, how the product works today, and related issues.
+Keep answers short: a few sentences or a short list.`;
+
+/** The default instructions of an agent with `role`. */
+export function defaultInstructions(role: AgentRole): string {
+  return role === "product_owner" ? DEFAULT_PRODUCT_OWNER_INSTRUCTIONS : DEFAULT_INSTRUCTIONS;
+}
+
 export const DEFAULT_ESCALATION_MESSAGE =
   "I couldn't find an answer to this. Someone from the team will get back to you.";
 

@@ -3,7 +3,14 @@ import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Agent, AgentTest, TestRun, TestRunDetail } from "@crew/shared/api/agents";
+import {
+  DEFAULT_INSTRUCTIONS,
+  DEFAULT_PRODUCT_OWNER_INSTRUCTIONS,
+  type Agent,
+  type AgentTest,
+  type TestRun,
+  type TestRunDetail,
+} from "@crew/shared/api/agents";
 import type { Exchange } from "@crew/shared/api/exchanges";
 import type { KnowledgeSource } from "@crew/shared/api/knowledge";
 import type { Provider } from "@crew/shared/api/providers";
@@ -334,6 +341,10 @@ describe("pages", () => {
     ).toBeInTheDocument();
     expect(screen.queryByText("Questions in the channel")).not.toBeInTheDocument();
     expect(screen.queryByText("Wait for the request after a headline")).not.toBeInTheDocument();
+    // Unchanged default instructions follow the role.
+    expect(screen.getByLabelText("Instructions")).toHaveValue(DEFAULT_PRODUCT_OWNER_INSTRUCTIONS);
+    await userEvent.click(screen.getByRole("radio", { name: "Support" }));
+    expect(screen.getByLabelText("Instructions")).toHaveValue(DEFAULT_INSTRUCTIONS);
   });
 
   it("shows the test runs with the change since the run before, and one in detail", async () => {
