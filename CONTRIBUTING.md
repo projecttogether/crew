@@ -16,6 +16,11 @@ npm ci
 npm run dev
 ```
 
+Before the rename to Crew, the development stack was the Compose project
+`support-agent-dev` on the same ports. Stop it first (`docker compose -p
+support-agent-dev stop` keeps its volumes) and take the database and sign-in
+values of `.env.example` into `.env.local` again.
+
 Open http://localhost:5173 and sign in with `ada@example.org`, password
 `crew-dev` (an admin through `ADMIN_EMAILS`). The Keycloak admin
 console is at http://localhost:8096 (admin / admin).

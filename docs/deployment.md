@@ -389,7 +389,7 @@ restart policy on the bot container.
 
 ## Upgrades
 
-An upgrade pulls a newer image. In `/srv/crew`:
+An upgrade pulls a newer image. In the checkout (`/srv/crew`):
 
 1. Read the pull requests merged since the running commit (the overview page
    and **My settings → About** show it). A pull request labeled `breaking`
@@ -397,6 +397,13 @@ An upgrade pulls a newer image. In `/srv/crew`:
 2. Run `git pull` for the newest `compose.yaml`, then
    `docker compose up -d --pull always`. With `CREW_IMAGE_TAG`
    pinned to `sha-<commit>`, set the new commit first.
+
+**From Support Agent.** Crew was called Support Agent until December 2026.
+Keep the checkout where it is (for example `/srv/support-agent`): its folder
+name is the Compose project, so the volume `support-agent_postgres` stays in
+use. In `.env`, rename `SUPPORT_AGENT_IMAGE_TAG` and `SUPPORT_AGENT_PORT` to
+`CREW_IMAGE_TAG` and `CREW_PORT`. `git pull` brings the `compose.yaml` with
+the new image `ghcr.io/projecttogether/crew`.
 
 The `migrate` service applies database migrations before `web` and `bot`
 start. An upgrade can happen at any time, also while the bot answers: a
