@@ -341,6 +341,15 @@ describe("handleInteraction", () => {
     await handleInteraction(d, click(draft.id, ISSUE_ACTIONS.retry));
     expect(await draftRow(draft.id)).toMatchObject({ status: "creating", errorCode: null });
   });
+
+  it("binds a draft whose message ts was not stored to the clicked message", async () => {
+    const draft = await insertDraft({ messageTs: null });
+    const { slack, createIssue, deps: d } = deps();
+    await handleInteraction(d, click(draft.id));
+    expect(createIssue).toHaveBeenCalledTimes(1);
+    expect(await draftRow(draft.id)).toMatchObject({ status: "created", messageTs: MESSAGE });
+    expect(slack.updated.map((message) => message.ts)).toEqual([MESSAGE, MESSAGE]);
+  });
 });
 
 describe("maintenance", () => {

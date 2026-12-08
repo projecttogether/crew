@@ -1,4 +1,4 @@
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import type { Db } from "../db/client";
 import { issueDrafts } from "../db/schema";
 import { getGithubCredentials } from "../core/settings";
@@ -74,10 +74,11 @@ async function showDraft(slack: SlackPort, draft: DraftRow, changes: Partial<Dra
 /**
  * A click on a draft's button: Create (or Try again) creates the issue once,
  * Cancel cancels it. The draft must belong to the channel and message the
- * click came from. Each step is a conditional update of the draft's status,
- * so a second click or a second bot process does nothing, and the outcome of
- * an attempt is stored only while the draft is still in that attempt. Writes
- * to GitHub only here, after a person's click.
+ * click came from; a draft whose message ts was not stored yet takes the
+ * click's. Each step is a conditional update of the draft's status, so a
+ * second click or a second bot process does nothing, and the outcome of an
+ * attempt is stored only while the draft is still in that attempt. Writes to
+ * GitHub only here, after a person's click.
  */
 export async function handleInteraction(deps: InteractionDeps, payload: BlockActions): Promise<void> {
   if (payload.type !== "block_actions") return;
@@ -88,6 +89,7 @@ export async function handleInteraction(deps: InteractionDeps, payload: BlockAct
   const userId = payload.user?.id ?? null;
   const channelId = payload.channel?.id ?? payload.container?.channel_id;
   const messageTs = payload.container?.message_ts ?? payload.message?.ts;
+  if (!messageTs) return;
   const [draft] = await deps.db.select().from(issueDrafts).where(eq(issueDrafts.id, draftId));
   if (!draft || draft.channelId !== channelId || (draft.messageTs && draft.messageTs !== messageTs)) {
     logger.warn({ channelId }, "ignoring a click on a draft from another channel or message");
@@ -96,12 +98,14 @@ export async function handleInteraction(deps: InteractionDeps, payload: BlockAct
   const keepText = deps.config().settings.retentionDays > 0;
   // With no retention, a draft's texts go as soon as it is done.
   const doneTexts = keepText ? {} : { title: null, body: null, textRemovedAt: sql`now()` };
+  // Binds a draft to the click's message when the bot stopped before it stored the message's ts.
+  const sameMessage = or(isNull(issueDrafts.messageTs), eq(issueDrafts.messageTs, messageTs));
 
   if (kind === "cancel") {
     const [cancelled] = await deps.db
       .update(issueDrafts)
-      .set({ status: "cancelled", actedBy: userId, ...doneTexts, updatedAt: sql`now()` })
-      .where(and(eq(issueDrafts.id, draft.id), inArray(issueDrafts.status, ["open", "failed"])))
+      .set({ status: "cancelled", actedBy: userId, messageTs, ...doneTexts, updatedAt: sql`now()` })
+      .where(and(eq(issueDrafts.id, draft.id), inArray(issueDrafts.status, ["open", "failed"]), sameMessage))
       .returning();
     if (cancelled) await showDraft(deps.slack, cancelled, { title: draft.title });
     return;
@@ -118,10 +122,11 @@ export async function handleInteraction(deps: InteractionDeps, payload: BlockAct
       status: "creating",
       actedBy: userId,
       errorCode: null,
+      messageTs,
       // In milliseconds: the attempt's mark (`attempt` below) compares exactly.
       updatedAt: sql`date_trunc('milliseconds', now())`,
     })
-    .where(and(eq(issueDrafts.id, draft.id), eq(issueDrafts.status, from)))
+    .where(and(eq(issueDrafts.id, draft.id), eq(issueDrafts.status, from), sameMessage))
     .returning();
   if (!claimed) return;
   await showDraft(deps.slack, claimed);
