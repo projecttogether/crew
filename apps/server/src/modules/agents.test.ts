@@ -113,12 +113,13 @@ describe("judge", () => {
 });
 
 describe("comparable", () => {
-  it("compares a Slack text by its words: link labels and URLs, no marks or escapes", () => {
+  it("compares a text by its words: links as their visible text, no marks or escapes", () => {
     expect(comparable("Open <https://it.example.org/vpn|the *VPN* page> &amp; sign in\n  with `SSO`")).toBe(
       "open the vpn page & sign in with sso",
     );
     expect(
       comparable("Open [the **VPN** page](https://it.example.org/vpn) or <https://it.example.org>"),
     ).toBe("open the vpn page or https://it.example.org");
+    expect(comparable("Set List<String>.")).toBe("set list<string>.");
   });
 });

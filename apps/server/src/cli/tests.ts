@@ -156,11 +156,13 @@ function repeatSummary(rounds: TestRow[][]): string {
   }
   if (lines.length > 0) lines.push("");
   const passedPerRound = rounds.map((round) => round.filter((row) => row.passed).length);
-  const tests = byTest.length;
-  const mean = passedPerRound.reduce((sum, passed) => sum + passed, 0) / rounds.length;
+  const passed = passedPerRound.reduce((sum, count) => sum + count, 0);
+  const mean = passed / rounds.length;
+  // Passed in every round: only tests every round ran.
+  const always = byTest.filter((runs) => runs.length === rounds.length && runs.every((row) => row.passed));
   lines.push(
-    `${rounds.length} rounds of ${tests} tests: ${passedPerRound.join(", ")} passed (mean ${mean.toFixed(1)}, ${percent(mean, tests)})`,
-    `In every round: ${byTest.length - failed.length - unstable.length} passed, ${failed.length} failed; ${unstable.length} unstable`,
+    `${rounds.length} rounds of ${byTest.length} tests: ${passedPerRound.join(", ")} passed (mean ${mean.toFixed(1)}, ${percent(passed, rounds.flat().length)})`,
+    `In every round: ${always.length} passed, ${failed.length} failed; ${unstable.length} unstable`,
     `Over all rounds:`,
     ...counts(rounds.flat()).map((line) => `  ${line}`),
   );
