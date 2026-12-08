@@ -3,13 +3,7 @@ import { Link, useBlocker, useNavigate } from "@tanstack/react-router";
 import { useForm } from "react-hook-form";
 import { ChevronLeft, Save, Trash2 } from "lucide-react";
 import { toast } from "sonner";
-import {
-  agentInputSchema,
-  type Agent,
-  type AgentInput,
-  type AgentTest,
-  type AgentTestInput,
-} from "@crew/shared/api/agents";
+import { type Agent, type AgentInput, type AgentTest, type AgentTestInput } from "@crew/shared/api/agents";
 import { Page, PageHeader } from "@/components/ui/page";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { ErrorState, LoadingState } from "@/components/ui/states";
@@ -25,7 +19,7 @@ import { ApiError, errorMessage } from "@/lib/api";
 import { applyServerErrors, useSchemaResolver } from "@/lib/validation";
 import { useAgent, useCreateAgent, useDeleteAgent, useUpdateAgent } from "./api";
 import { AgentSettings } from "./agent-settings";
-import { draftFromValues, toFormValues, type AgentFormValues } from "./form";
+import { agentFormSchema, draftFromValues, toFormValues, type AgentFormValues } from "./form";
 import { messages } from "./messages";
 import { SavedTests, TestDialog } from "./saved-tests";
 import { TestRuns } from "./test-runs";
@@ -125,7 +119,7 @@ export function AgentEditor(props: {
   const create = useCreateAgent();
   const update = useUpdateAgent();
   const { agent } = props;
-  const resolver = useSchemaResolver<AgentFormValues, AgentInput>(agentInputSchema);
+  const resolver = useSchemaResolver<AgentFormValues, AgentInput>(agentFormSchema);
   const form = useForm<AgentFormValues, unknown, AgentInput>({
     resolver,
     defaultValues: toFormValues(agent),

@@ -40,6 +40,35 @@ describe("agent form", () => {
     });
   });
 
+  it("turns a Product Owner's context file lines into a list", () => {
+    const result = draftFromValues({
+      ...toFormValues(null, "product_owner"),
+      name: "App PO",
+      githubRepository: " example-org/app ",
+      contextFiles: "docs/VISION.md\n\n  docs/adr/  \n",
+    });
+    expect(result).toMatchObject({
+      ok: true,
+      draft: {
+        role: "product_owner",
+        githubRepository: "example-org/app",
+        contextFiles: ["docs/VISION.md", "docs/adr/"],
+      },
+    });
+    expect(draftFromValues({ ...toFormValues(null, "product_owner"), name: "App PO" })).toEqual({
+      ok: false,
+      message: "Enter the product's repository, e.g. example-org/example-app",
+    });
+    expect(
+      draftFromValues({
+        ...toFormValues(null, "product_owner"),
+        name: "App PO",
+        githubRepository: "example-org/app",
+        contextFiles: "../secrets",
+      }),
+    ).toEqual({ ok: false, message: "Use a path in the repository, e.g. docs/VISION.md or docs/" });
+  });
+
   it("reports the first problem of an invalid draft", () => {
     const result = draftFromValues({ ...toFormValues(null), name: "IT support", enabled: true });
     expect(result).toEqual({ ok: false, message: "Choose a provider" });

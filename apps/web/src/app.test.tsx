@@ -236,6 +236,7 @@ function reply(path: string): { status: number; body: unknown } {
     "/knowledge-sources": { items: [source] },
     "/slack": slack,
     "/slack/manifest": { manifest: { display_information: { name: "Example Support" } } },
+    "/github": { appId: null, hasPrivateKey: false, privateKeyFingerprint: null },
     "/exchanges": { items: [exchange], total: 1 },
     [`/exchanges/${EXCHANGE_ID}`]: exchange,
     "/settings": DEFAULT_APP_SETTINGS,
@@ -310,6 +311,7 @@ describe("pages", () => {
     [`/knowledge/${SOURCE_ID}`, "IT wiki", "Used by 1 agent"],
     ["/providers", "Providers", "Key stored (…3f9a)"],
     ["/slack", "Slack", "Step 1: Create the Slack app"],
+    ["/github", "GitHub", "Step 1: Create the GitHub App"],
     ["/users", "Users", "Set by ADMIN_EMAILS"],
     ["/settings", "Settings", "Keep message text for (days)"],
     ["/audit", "Audit log", "No entries yet"],
@@ -318,6 +320,20 @@ describe("pages", () => {
     renderAt(path);
     expect(await screen.findByRole("heading", { level: 1, name: heading })).toBeInTheDocument();
     expect((await screen.findAllByText(text)).length).toBeGreaterThan(0);
+  });
+
+  it("asks a new Product Owner for its repository and hides the reply options that don't apply", async () => {
+    renderAt("/agents/new");
+    expect(await screen.findByText("Questions in the channel")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Repository")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("radio", { name: "Product Owner" }));
+    expect(await screen.findByLabelText("Repository")).toBeInTheDocument();
+    expect(screen.getByLabelText("Context files")).toHaveValue("docs/VISION.md\nCONTEXT.md");
+    expect(
+      screen.getByText(/A Product Owner answers only when someone mentions the bot/),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Questions in the channel")).not.toBeInTheDocument();
+    expect(screen.queryByText("Wait for the request after a headline")).not.toBeInTheDocument();
   });
 
   it("shows the test runs with the change since the run before, and one in detail", async () => {
@@ -415,6 +431,7 @@ describe("pages", () => {
       "Knowledge sources",
       "Providers",
       "Slack",
+      "GitHub",
       "Users",
       "Settings",
       "Audit log",

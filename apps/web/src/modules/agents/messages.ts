@@ -40,6 +40,36 @@ export const messages = defineMessages({
       "What the agent does, its tone and its limits, in plain words. Say when it should stay silent.",
     resetInstructions: "Use the default instructions",
 
+    agentRole: "Role",
+    agentRole_support: "Support",
+    agentRoleHint_support: "Answers questions in its channels from its knowledge sources.",
+    agentRole_product_owner: "Product Owner",
+    agentRoleHint_product_owner:
+      "Knows one product from its GitHub repository: reads the code, the documents and the issues, and answers when someone mentions the bot.",
+
+    sectionRepository: "Repository",
+    sectionRepositoryHint:
+      "The agent reads the default branch of this GitHub repository. Public repositories work without setup; private ones need the GitHub App (Administration › GitHub).",
+    githubRepository: "Repository",
+    githubRepositoryHint: "As owner/name, e.g. example-org/example-app.",
+    contextFiles: "Context files",
+    contextFilesHint:
+      "One path per line. The agent always reads these files, about 60,000 characters in all. A path ending in / means every text file in that folder.",
+    repositoryStatus: "Repository status",
+    repositoryLoading: "Reading the repository…",
+    repositoryCommit: "Commit",
+    repositoryBranch: "Branch",
+    repositoryFetched: "Downloaded",
+    repositoryFiles: "Text files",
+    repositoryFilesTruncated: "{count} (size limit reached, more were left out)",
+    repositoryAccess: "Access",
+    repositoryAccess_app: "GitHub App",
+    repositoryAccess_anonymous: "Public, without the App",
+    repositoryRefresh: "Check again",
+    repositorySaveFirst: "Save the agent to see whether it can read the repository.",
+    mentionsOnly:
+      "A Product Owner answers only when someone mentions the bot, in a channel or in a thread. It doesn't wait for requests under a headline.",
+
     sectionModel: "Model",
     sectionModelHint: "The model writes the answers. The fallback takes over when the main model fails.",
     provider: "Provider",
@@ -304,6 +334,36 @@ export const messages = defineMessages({
     instructionsHint:
       "Was der Agent tut, sein Ton und seine Grenzen, in einfachen Worten. Sag, wann er schweigen soll.",
     resetInstructions: "Standard-Anweisungen verwenden",
+
+    agentRole: "Rolle",
+    agentRole_support: "Support",
+    agentRoleHint_support: "Beantwortet Fragen in seinen Kanälen aus seinen Wissensquellen.",
+    agentRole_product_owner: "Product Owner",
+    agentRoleHint_product_owner:
+      "Kennt ein Produkt aus seinem GitHub-Repository: liest Code, Dokumente und Issues und antwortet, wenn jemand den Bot erwähnt.",
+
+    sectionRepository: "Repository",
+    sectionRepositoryHint:
+      "Der Agent liest den Standard-Branch dieses GitHub-Repositorys. Öffentliche Repositorys gehen ohne Einrichtung; private brauchen die GitHub App (Verwaltung › GitHub).",
+    githubRepository: "Repository",
+    githubRepositoryHint: "Als Besitzer/Name, z. B. example-org/example-app.",
+    contextFiles: "Kontextdateien",
+    contextFilesHint:
+      "Ein Pfad pro Zeile. Der Agent liest diese Dateien immer, insgesamt etwa 60.000 Zeichen. Ein Pfad mit / am Ende steht für alle Textdateien in diesem Ordner.",
+    repositoryStatus: "Stand des Repositorys",
+    repositoryLoading: "Das Repository wird gelesen…",
+    repositoryCommit: "Commit",
+    repositoryBranch: "Branch",
+    repositoryFetched: "Heruntergeladen",
+    repositoryFiles: "Textdateien",
+    repositoryFilesTruncated: "{count} (Größengrenze erreicht, weitere fehlen)",
+    repositoryAccess: "Zugriff",
+    repositoryAccess_app: "GitHub App",
+    repositoryAccess_anonymous: "Öffentlich, ohne die App",
+    repositoryRefresh: "Erneut prüfen",
+    repositorySaveFirst: "Speichere den Agenten, um zu sehen, ob er das Repository lesen kann.",
+    mentionsOnly:
+      "Ein Product Owner antwortet nur, wenn jemand den Bot erwähnt, im Kanal oder in einem Thread. Er wartet nicht auf Anfragen unter einer Überschrift.",
 
     sectionModel: "Modell",
     sectionModelHint:

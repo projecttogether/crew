@@ -4,6 +4,7 @@ import type { Agent } from "@crew/shared/api/agents";
 import { Page, PageHeader } from "@/components/ui/page";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/states";
 import { EnabledBadge } from "@/components/status-badges";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -79,6 +80,11 @@ export function AgentsPage() {
                     >
                       {agent.name}
                     </Link>
+                    {agent.role === "product_owner" ? (
+                      <Badge variant="secondary" className="ml-2">
+                        {t("agentRole_product_owner")}
+                      </Badge>
+                    ) : null}
                   </TableCell>
                   <TableCell>
                     <EnabledBadge enabled={agent.enabled} on={t("on")} off={t("off")} />
