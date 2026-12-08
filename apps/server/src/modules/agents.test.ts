@@ -152,8 +152,8 @@ describe("judge for a Product Owner", () => {
       failure: "The agent drafted an issue instead",
     });
     expect(judge({ expectation: "answer", expectedUrl: null }, run("note", "A note"))).toEqual({
-      passed: true,
-      failure: null,
+      passed: false,
+      failure: "The agent posted a note instead",
     });
   });
 });

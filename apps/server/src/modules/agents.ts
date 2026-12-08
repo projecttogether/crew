@@ -478,6 +478,9 @@ export function judge(
   if (result.outcome === "headline")
     return { passed: false, failure: "The agent took the message for a headline and waits for the request" };
   if (result.outcome === "no_answer") return { passed: false, failure: "The agent found no answer" };
+  // Only an answer passes (not a note).
+  if (result.outcome !== "answered")
+    return { passed: false, failure: `${posted[result.outcome] ?? "The agent did something else"} instead` };
   // The expected page or the phrases: either shows the answer has the facts.
   // Phrases count in the answer itself, not in the cited sources' titles below it.
   const mustSay = test.mustSay ?? [];
