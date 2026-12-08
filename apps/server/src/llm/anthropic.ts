@@ -73,6 +73,21 @@ export function mapAnthropicError(error: unknown): LlmError {
   return new LlmError("unavailable", "The model call failed");
 }
 
+/** A model that rejects a forced tool choice (`any` or a named tool), such as Claude Sonnet 5.5 and Opus 5.5. */
+function isToolChoiceRejection(error: unknown): boolean {
+  return error instanceof Anthropic.BadRequestError && /tool_choice/i.test(error.message);
+}
+
+/** Models (per API address) that rejected a forced tool choice, so the next requests skip the failing one. */
+const autoChoiceModels = new Set<string>();
+
+/** The instruction that takes the forced tool choice's place under `auto`. */
+function toolInstruction(choice: ToolRequest["toolChoice"]): string {
+  return choice === "any"
+    ? "Reply only by calling one of the tools."
+    : `Reply only by calling the ${choice.name} tool.`;
+}
+
 export function anthropicClient(connection: ProviderConnection): LlmClient {
   const client = new Anthropic({
     // Always explicit, so the SDK never picks up credentials from the environment.
@@ -106,19 +121,22 @@ export function anthropicClient(connection: ProviderConnection): LlmClient {
     };
   }
 
-  async function chatTools(request: ToolRequest): Promise<ToolResponse> {
+  async function chatTools(request: ToolRequest, forced: boolean): Promise<ToolResponse> {
     const response = await client.messages.create({
       model: request.model,
       max_tokens: MAX_TOKENS,
-      system: request.system,
+      system: forced ? request.system : `${request.system}\n\n${toolInstruction(request.toolChoice)}`,
       messages: toAnthropicToolMessages(request.messages),
       tools: request.tools.map((tool) => ({
         name: tool.name,
         description: tool.description,
         input_schema: tool.inputSchema as Anthropic.Tool.InputSchema,
       })),
-      tool_choice:
-        request.toolChoice === "any" ? { type: "any" } : { type: "tool", name: request.toolChoice.name },
+      tool_choice: !forced
+        ? { type: "auto" }
+        : request.toolChoice === "any"
+          ? { type: "any" }
+          : { type: "tool", name: request.toolChoice.name },
     });
     return {
       text: response.content
@@ -136,10 +154,18 @@ export function anthropicClient(connection: ProviderConnection): LlmClient {
 
   return {
     async chatTools(request) {
+      const key = `${connection.baseUrl ?? ""} ${request.model}`;
       try {
-        return await chatTools(request);
+        return await chatTools(request, !autoChoiceModels.has(key));
       } catch (error) {
-        throw mapAnthropicError(error);
+        if (autoChoiceModels.has(key) || !isToolChoiceRejection(error)) throw mapAnthropicError(error);
+        // The loop asks again when the model answers without a tool call.
+        autoChoiceModels.add(key);
+        try {
+          return await chatTools(request, false);
+        } catch (retryError) {
+          throw mapAnthropicError(retryError);
+        }
       }
     },
     async chatJson(request) {

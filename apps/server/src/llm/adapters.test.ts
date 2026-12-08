@@ -390,6 +390,64 @@ describe("tool calling", () => {
     expect(requests[1]!.body.tool_choice).toEqual({ type: "any" });
   });
 
+  it("Anthropic: falls back to auto with an instruction when the model rejects a forced tool choice", async () => {
+    handler = (_path, body) =>
+      (body.tool_choice as { type: string }).type === "auto"
+        ? {
+            status: 200,
+            body: {
+              id: "msg_3",
+              type: "message",
+              role: "assistant",
+              model: "claude-no-forced-choice",
+              content: [
+                { type: "tool_use", id: "toolu_3", name: "final_answer", input: { status: "answered" } },
+              ],
+              stop_reason: "tool_use",
+              stop_sequence: null,
+              usage: { input_tokens: 30, output_tokens: 8 },
+            },
+          }
+        : {
+            status: 400,
+            body: {
+              type: "error",
+              error: {
+                type: "invalid_request_error",
+                message: 'tool_choice: type "tool" and "any" are not supported for this model.',
+              },
+            },
+          };
+    const client = llmClient({ kind: "anthropic", name: "Anthropic", baseUrl, apiKey: "k" });
+    const request = { ...toolRequest, model: "claude-no-forced-choice" };
+    const response = await client.chatTools({ ...request, toolChoice: { name: "final_answer" } });
+    expect(response.toolCalls).toEqual([
+      { id: "toolu_3", name: "final_answer", input: { status: "answered" } },
+    ]);
+    expect(requests.map((sent) => sent.body.tool_choice)).toEqual([
+      { type: "tool", name: "final_answer" },
+      { type: "auto" },
+    ]);
+    expect(requests[1]!.body.system).toBe("Be brief.\n\nReply only by calling the final_answer tool.");
+    // The model is remembered: the next request goes straight to auto.
+    await client.chatTools(request);
+    expect(requests).toHaveLength(3);
+    expect(requests[2]!.body).toMatchObject({
+      tool_choice: { type: "auto" },
+      system: "Be brief.\n\nReply only by calling one of the tools.",
+    });
+  });
+
+  it("Anthropic: keeps other 400 errors", async () => {
+    handler = () => ({
+      status: 400,
+      body: { type: "error", error: { type: "invalid_request_error", message: "messages: too long" } },
+    });
+    const client = llmClient({ kind: "anthropic", name: "Anthropic", baseUrl, apiKey: "k" });
+    await expect(client.chatTools(toolRequest)).rejects.toMatchObject({ code: "bad_request" });
+    expect(requests).toHaveLength(1);
+  });
+
   it.each(["openai", "anthropic"] as const)("maps %s errors as for JSON calls", async (kind) => {
     handler = () => ({ status: 401, body: { error: { message: "bad key" } } });
     const client = llmClient({
