@@ -45,7 +45,7 @@ export const messages = defineMessages({
     agentRoleHint_support: "Answers questions in its channels from its knowledge sources.",
     agentRole_product_owner: "Product Owner",
     agentRoleHint_product_owner:
-      "Knows one product from its GitHub repository: reads the code, the documents and the issues, and answers when someone mentions the bot.",
+      "Knows one product from its GitHub repository: answers when mentioned, adds a note to quiet threads when it can help, and drafts GitHub issues on request.",
 
     sectionRepository: "Repository",
     sectionRepositoryHint:
@@ -156,6 +156,7 @@ export const messages = defineMessages({
       "Ask a question as someone in Slack would. The agent answers with the settings in this form, including unsaved changes. Nothing is posted to Slack.",
     question: "Question",
     questionPlaceholder: "How do I reset my password?",
+    questionPlaceholder_product_owner: "Should the weekly report also show last year's numbers?",
     thread: "Earlier messages in the thread",
     threadHint: "Optional: the conversation before the question, oldest first.",
     addMessage: "Add message",
@@ -354,7 +355,7 @@ export const messages = defineMessages({
     agentRoleHint_support: "Beantwortet Fragen in seinen Kanälen aus seinen Wissensquellen.",
     agentRole_product_owner: "Product Owner",
     agentRoleHint_product_owner:
-      "Kennt ein Produkt aus seinem GitHub-Repository: liest Code, Dokumente und Issues und antwortet, wenn jemand den Bot erwähnt.",
+      "Kennt ein Produkt aus seinem GitHub-Repository: antwortet, wenn es erwähnt wird, ergänzt ruhige Threads um eine Notiz, wenn es helfen kann, und entwirft auf Wunsch GitHub-Issues.",
 
     sectionRepository: "Repository",
     sectionRepositoryHint:
@@ -467,6 +468,7 @@ export const messages = defineMessages({
       "Stell eine Frage, wie jemand in Slack es täte. Der Agent antwortet mit den Einstellungen in diesem Formular, auch ungespeicherten. In Slack wird nichts gepostet.",
     question: "Frage",
     questionPlaceholder: "Wie setze ich mein Passwort zurück?",
+    questionPlaceholder_product_owner: "Soll der Wochenbericht auch die Zahlen des Vorjahres zeigen?",
     thread: "Frühere Nachrichten im Thread",
     threadHint: "Optional: das Gespräch vor der Frage, älteste zuerst.",
     addMessage: "Nachricht hinzufügen",

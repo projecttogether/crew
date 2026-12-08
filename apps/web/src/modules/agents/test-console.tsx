@@ -215,7 +215,11 @@ export function TestConsole(props: {
                 rows={3}
                 maxLength={4000}
                 required
-                placeholder={t("questionPlaceholder")}
+                placeholder={t(
+                  props.role === "product_owner"
+                    ? "questionPlaceholder_product_owner"
+                    : "questionPlaceholder",
+                )}
                 value={question}
                 onChange={(event) => setQuestion(event.target.value)}
                 onKeyDown={(event) => {
