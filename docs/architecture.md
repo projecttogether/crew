@@ -158,7 +158,9 @@ threads** (on for a new Product Owner).
   A claim older than 15 minutes counts as abandoned, so a thread whose
   process stopped is checked again; a check that starts while the bot stops
   gives its claim back. Two bot processes never check a thread at the same
-  time.
+  time: releasing, settling and storing act only while the row still has
+  the process's `claimed_at`, so a check whose claim was taken over stores
+  and posts nothing.
 - **Check:** the bot reads the thread (`conversations.replies`: the first
   message and the newest replies, 100 in all; no images). A thread where
   the bot posted or was mentioned is marked as checked without a model call
@@ -172,7 +174,9 @@ threads** (on for a new Product Owner).
   fallback.
 - **Order:** the outcome (`note`, `silent` or `error`) is stored as an
   exchange, and the thread as checked, in one transaction (which also
-  checks that the agent did not speak meanwhile) before the note is posted;
+  checks that the agent did not speak meanwhile; when someone wrote in the
+  thread during the check, it stores nothing and gives the claim back, and
+  the thread is checked again once it is quiet) before the note is posted;
   then the reply's timestamp and `noted_at`. The exchange's message ts is
   the newest person message the check read. A thread with a mention of the
   bot is never checked, so that ts is never a mention's, and a note never
@@ -186,36 +190,44 @@ threads** (on for a new Product Owner).
 
 - **Asking:** when a mention asks for an issue (any wording or language),
   the agent searches the repository's issues first (a draft without a search
-  goes back to the model once) and answers with an existing issue that
-  covers it. Otherwise `final_answer` returns `draft_issue`: the kind
-  (`feature`, `bug` or `documentation`), an English title (at most 80
-  characters) and body with sections by kind. The code removes Slack
-  mentions and links to anything the agent did not read, and lists the
-  links of the cited refs; the footer "Drafted by Crew from a Slack
-  conversation: <thread permalink>" is added when the issue is created.
+  goes back to the model once; only a search that returned a result
+  counts, and a draft still without one is not accepted: `no_answer`) and
+  answers with an existing issue that covers it. Otherwise `final_answer`
+  returns `draft_issue`: the kind (`feature`, `bug` or `documentation`), an
+  English title (at most 80 characters) and body with sections by kind. The
+  code removes Slack mentions, email addresses and phone numbers, and every
+  link except those into the agent's own repository that the agent read,
+  lists the links of the cited refs in the repository, and cuts the body to
+  12,000 characters; a draft left without title or body is not accepted
+  (`no_answer`). The footer "Drafted by Crew from a Slack conversation:
+  <thread permalink>" is added when the issue is created.
 - **Posting:** the draft (`issue_drafts`, status `open`) and the exchange's
   outcome `drafted` are stored in one transaction, then the draft is posted
-  in the thread with Block Kit: kind and title, the body (cut to about 2,800
-  characters; GitHub gets all of it), who can create it and where it will be
+  in the thread with Block Kit: kind and title, the whole body (in sections
+  of at most 3,000 characters: what people see is what GitHub gets), who can create it and where it will be
   public, and the buttons **Create issue** and **Cancel** (their value is the
   draft's ID). Without the GitHub App (the repository is read anonymously)
   there are no buttons.
 - **Clicks:** Socket Mode delivers `interactive` envelopes (the manifest
   turns interactivity on; no request URL). The bot acknowledges at once and
   handles `block_actions`; the draft must belong to the click's channel and
-  message. **Create** moves it `open → creating` with a conditional update,
+  message (a draft whose message ts was not stored yet takes the click's in
+  the same update). **Create** moves it `open → creating` with a conditional update,
   so a second click or a second bot process changes nothing; creates the
   issue (one request, never retried) with the label `enhancement`, `bug` or
   `documentation`; stores `created` with number and URL; and replaces the
   message with "Created #N title by @person". A failure stores `failed`
   with the GitHub error code, shows the reason (for permissions, what an
-  admin can do) and **Try again** (`failed → creating`). **Cancel**:
+  admin can do; where the issue may exist, to check the issues first) and
+  **Try again** (`failed → creating`). Both are stored only while the draft
+  is still `creating` in that attempt (its `updated_at`). **Cancel**:
   `open` or `failed → cancelled`. This is the only place Crew writes to
   GitHub, and only after a person's click.
 - **Restarts:** a stop waits for clicks in progress as for answers. A draft
-  still `creating` from a process before this one becomes `failed` (code
-  `interrupted`) at the next start, with the hint to check the repository's
-  issues before trying again; it is never created again by itself.
+  `creating` for more than 5 minutes (its process stopped; creating takes
+  far less) becomes `failed` (code `interrupted`), checked at the start and
+  every minute, with the hint to check the repository's issues before
+  trying again; it is never created again by itself.
 
 ### Saved tests
 

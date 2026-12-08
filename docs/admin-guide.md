@@ -190,8 +190,9 @@ looks for an existing issue and names it if there is one. Otherwise it
 posts a draft: a feature request, bug report or documentation change, with
 a title and an English description, and the buttons **Create issue** and
 **Cancel**. Anyone in the channel can click them; the issue is created once,
-in the agent's repository, public if the repository is. Check the draft for
-names and internal details before creating it. Without the GitHub App the
+in the agent's repository, public if the repository is. Email addresses
+and phone numbers are removed, and links lead only into the repository;
+check the draft for names and internal details before creating it. Without the GitHub App the
 draft has no buttons: copy it by hand. When creating fails, the message
 says why (for a missing permission, what an admin can do) and offers **Try
 again**.
@@ -257,7 +258,8 @@ answer, the pages don't hold the answer.
 
 - **Retention:** days the texts of questions and answers are kept (default
   90). Afterwards only outcome, sources, model, timing and tokens remain. 0
-  stores no texts at all.
+  stores no texts at all. Issue drafts keep their title and description at
+  least a day, so that they can still be created.
 - **Error message:** what agents post when they fail.
 - **Working reaction:** the emoji added to a question while the agent works
   on it (empty for none).
