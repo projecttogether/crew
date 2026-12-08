@@ -13,7 +13,8 @@ import { replyFor, type Reply } from "../agent/reply";
 import type { ImageInput } from "../llm";
 import { logger } from "../logger";
 import type { BotConfig } from "./config-store";
-import type { SlackFile, SlackPort } from "./slack-port";
+import { PERSON_SUBTYPES, type SlackFile, type SlackPort } from "./slack-port";
+import { recordThreadActivity } from "./thread-watch";
 
 /** The parts of a Slack message event the bot reads. */
 export type MessageEvent = {
@@ -36,8 +37,6 @@ export type ReactionEvent = {
   item?: { type?: string; channel?: string; ts?: string };
 };
 
-/** Message subtypes that carry a person's question. */
-const HANDLED_SUBTYPES = new Set([undefined, "file_share", "thread_broadcast"]);
 /** Events older than this are skipped (a backlog after downtime gets no late answers). */
 const MAX_EVENT_AGE_MS = 15 * 60_000;
 const MAX_IMAGES = 3;
@@ -155,7 +154,7 @@ export async function handleMessage(deps: HandlerDeps, event: MessageEvent, turn
   const drop = async () => {
     if (turn) await forget(deps.db, turn.exchangeId);
   };
-  if (!HANDLED_SUBTYPES.has(event.subtype)) return drop();
+  if (!PERSON_SUBTYPES.has(event.subtype)) return drop();
   if (!event.user || event.bot_id) return drop();
   const agent = current.agentsByChannel.get(event.channel);
   if (!agent || !current.slack) return drop();
@@ -165,6 +164,12 @@ export async function handleMessage(deps: HandlerDeps, event: MessageEvent, turn
   if (now - Number(event.ts) * 1000 > MAX_EVENT_AGE_MS) {
     logger.info({ channelId: event.channel }, "skipping an old message");
     return drop();
+  }
+  // A Product Owner that watches threads checks this one once it went quiet.
+  if (!turn && agent.watchThreads) {
+    await recordThreadActivity(deps.db, agent, event).catch((error: unknown) =>
+      logger.warn({ err: error, agentId: agent.id }, "could not record thread activity"),
+    );
   }
 
   const { consider, mentioned, underHeadline, headlinePending } = await shouldConsider(

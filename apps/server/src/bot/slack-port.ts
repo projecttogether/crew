@@ -50,6 +50,9 @@ export interface SlackPort {
   downloadImage(file: SlackFile): Promise<ImageInput | null>;
 }
 
+/** Message subtypes a person wrote (a plain message, with files, or a reply sent to the channel too). */
+export const PERSON_SUBTYPES = new Set([undefined, "file_share", "thread_broadcast"]);
+
 /** A message of a thread as Slack has it (raw mrkdwn); the bot's own have its user ID. */
 export type SlackThreadMessage = {
   ts: string;

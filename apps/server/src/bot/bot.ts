@@ -24,6 +24,7 @@ import {
 } from "./handler";
 import { webSlackPort, type SlackPort } from "./slack-port";
 import { runMaintenance } from "./maintenance";
+import { checkThread, claimDueThreads, releaseClaim, type WatchDeps } from "./thread-watch";
 import { runDueTests } from "./scheduled-tests";
 import { CHECK_INTERVAL_MS, getSnapshot } from "../github/snapshot";
 import { GithubError } from "../github/client";
@@ -81,6 +82,8 @@ export class Bot {
   private testing = false;
   /** Whether this process is refreshing repository snapshots. */
   private refreshing = false;
+  /** Whether this process is looking for quiet threads to check. */
+  private watching = false;
 
   async start() {
     // Exchanges get the database's time; a clock that differs here must not
@@ -106,6 +109,7 @@ export class Bot {
     void runMaintenance(getDb()).catch((error: unknown) => logger.warn({ err: error }, "maintenance failed"));
     this.timers.push(setInterval(() => this.runDueTests(), 60 * 60_000));
     this.runDueTests();
+    this.timers.push(setInterval(() => this.watchThreads(), 60_000));
     this.timers.push(setInterval(() => this.refreshRepositories(), CHECK_INTERVAL_MS));
     this.refreshRepositories();
     await this.heartbeat();
@@ -305,6 +309,39 @@ export class Bot {
           this.drain();
         });
     }
+  }
+
+  /**
+   * Claims the quiet threads that are due for a check (`thread-watch.ts`), as
+   * many as the queue has room for (BOT_CONCURRENCY), and queues their
+   * checks with the answers. A check that starts while the bot stops gives
+   * its thread back; the next bot process picks it up.
+   */
+  private watchThreads() {
+    const port = this.port;
+    if (this.watching || this.stopping || !port || this.state !== "connected") return;
+    const agentIds = [
+      ...new Set(
+        [...this.store.current.agentsByChannel.values()]
+          .filter((agent) => agent.watchThreads && agent.id)
+          .map((agent) => agent.id!),
+      ),
+    ];
+    const free = config().BOT_CONCURRENCY - this.running - this.queue.length;
+    if (agentIds.length === 0 || free <= 0) return;
+    this.watching = true;
+    const deps: WatchDeps = { ...this.deps(port) };
+    void claimDueThreads(getDb(), agentIds, free)
+      .then((watches) => {
+        for (const watch of watches) {
+          this.enqueue(async () => {
+            if (this.stopping) await releaseClaim(getDb(), watch.id);
+            else await checkThread(deps, watch);
+          });
+        }
+      })
+      .catch((error: unknown) => logger.warn({ err: error }, "could not look for quiet threads"))
+      .finally(() => (this.watching = false));
   }
 
   /** Runs the saved tests whose schedule is due, one run at a time, in the background. */
