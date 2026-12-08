@@ -390,34 +390,37 @@ describe("tool calling", () => {
     expect(requests[1]!.body.tool_choice).toEqual({ type: "any" });
   });
 
+  /** An Anthropic model that rejects a forced tool choice and calls final_answer under auto. */
+  const rejectsForcedChoice: Handler = (_path, body) =>
+    (body.tool_choice as { type: string }).type === "auto"
+      ? {
+          status: 200,
+          body: {
+            id: "msg_3",
+            type: "message",
+            role: "assistant",
+            model: "claude-no-forced-choice",
+            content: [
+              { type: "tool_use", id: "toolu_3", name: "final_answer", input: { status: "answered" } },
+            ],
+            stop_reason: "tool_use",
+            stop_sequence: null,
+            usage: { input_tokens: 30, output_tokens: 8 },
+          },
+        }
+      : {
+          status: 400,
+          body: {
+            type: "error",
+            error: {
+              type: "invalid_request_error",
+              message: 'tool_choice: type "tool" and "any" are not supported for this model.',
+            },
+          },
+        };
+
   it("Anthropic: falls back to auto with an instruction when the model rejects a forced tool choice", async () => {
-    handler = (_path, body) =>
-      (body.tool_choice as { type: string }).type === "auto"
-        ? {
-            status: 200,
-            body: {
-              id: "msg_3",
-              type: "message",
-              role: "assistant",
-              model: "claude-no-forced-choice",
-              content: [
-                { type: "tool_use", id: "toolu_3", name: "final_answer", input: { status: "answered" } },
-              ],
-              stop_reason: "tool_use",
-              stop_sequence: null,
-              usage: { input_tokens: 30, output_tokens: 8 },
-            },
-          }
-        : {
-            status: 400,
-            body: {
-              type: "error",
-              error: {
-                type: "invalid_request_error",
-                message: 'tool_choice: type "tool" and "any" are not supported for this model.',
-              },
-            },
-          };
+    handler = rejectsForcedChoice;
     const client = llmClient({ kind: "anthropic", name: "Anthropic", baseUrl, apiKey: "k" });
     const request = { ...toolRequest, model: "claude-no-forced-choice" };
     const response = await client.chatTools({ ...request, toolChoice: { name: "final_answer" } });
@@ -436,6 +439,23 @@ describe("tool calling", () => {
       tool_choice: { type: "auto" },
       system: "Be brief.\n\nReply only by calling one of the tools.",
     });
+  });
+
+  it("Anthropic: retries each concurrent request that was sent with a forced tool choice", async () => {
+    handler = rejectsForcedChoice;
+    const request = { ...toolRequest, model: "claude-concurrent-requests" };
+    const connection = { kind: "anthropic" as const, name: "Anthropic", baseUrl, apiKey: "k" };
+    const responses = await Promise.all([
+      llmClient(connection).chatTools(request),
+      llmClient(connection).chatTools(request),
+    ]);
+    expect(responses.map((response) => response.toolCalls[0]?.name)).toEqual([
+      "final_answer",
+      "final_answer",
+    ]);
+    expect(
+      requests.filter((sent) => (sent.body.tool_choice as { type: string }).type === "auto"),
+    ).toHaveLength(2);
   });
 
   it("Anthropic: keeps other 400 errors", async () => {

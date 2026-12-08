@@ -155,10 +155,12 @@ export function anthropicClient(connection: ProviderConnection): LlmClient {
   return {
     async chatTools(request) {
       const key = `${connection.baseUrl ?? ""} ${request.model}`;
+      // Decided before sending: a request running at the same time may add the model meanwhile.
+      const forced = !autoChoiceModels.has(key);
       try {
-        return await chatTools(request, !autoChoiceModels.has(key));
+        return await chatTools(request, forced);
       } catch (error) {
-        if (autoChoiceModels.has(key) || !isToolChoiceRejection(error)) throw mapAnthropicError(error);
+        if (!forced || !isToolChoiceRejection(error)) throw mapAnthropicError(error);
         // The loop asks again when the model answers without a tool call.
         autoChoiceModels.add(key);
         try {
