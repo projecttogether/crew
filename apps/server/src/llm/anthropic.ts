@@ -7,23 +7,51 @@ import {
   type JsonRequest,
   type LlmClient,
   type ProviderConnection,
+  type ToolMessage,
+  type ToolRequest,
+  type ToolResponse,
 } from "./types";
 
 /** Room for adaptive thinking plus the answer; only the tokens used are billed. */
 const MAX_TOKENS = 16_000;
 
+function toContent(content: JsonRequest["messages"][number]["content"]): Anthropic.ContentBlockParam[] {
+  return content.map((part): Anthropic.ContentBlockParam =>
+    part.type === "text"
+      ? { type: "text", text: part.text }
+      : {
+          type: "image",
+          source: { type: "base64", media_type: part.image.mediaType, data: part.image.data },
+        },
+  );
+}
+
 function toAnthropicMessages(request: JsonRequest): Anthropic.MessageParam[] {
-  return request.messages.map((message) => ({
-    role: message.role,
-    content: message.content.map((part): Anthropic.ContentBlockParam =>
-      part.type === "text"
-        ? { type: "text", text: part.text }
-        : {
-            type: "image",
-            source: { type: "base64", media_type: part.image.mediaType, data: part.image.data },
-          },
-    ),
-  }));
+  return request.messages.map((message) => ({ role: message.role, content: toContent(message.content) }));
+}
+
+/** Tool calls are `tool_use` blocks of the assistant; their results `tool_result` blocks of the next user turn. */
+function toAnthropicToolMessages(messages: ToolMessage[]): Anthropic.MessageParam[] {
+  return messages.map((message): Anthropic.MessageParam => {
+    if (message.role === "user") return { role: "user", content: toContent(message.content) };
+    if (message.role === "assistant") {
+      const content: Anthropic.ContentBlockParam[] = [];
+      if (message.text) content.push({ type: "text", text: message.text });
+      for (const call of message.toolCalls) {
+        content.push({ type: "tool_use", id: call.id, name: call.name, input: call.input ?? {} });
+      }
+      return { role: "assistant", content };
+    }
+    return {
+      role: "user",
+      content: message.results.map((result): Anthropic.ToolResultBlockParam => ({
+        type: "tool_result",
+        tool_use_id: result.callId,
+        content: result.content,
+        ...(result.isError ? { is_error: true } : {}),
+      })),
+    };
+  });
 }
 
 export function mapAnthropicError(error: unknown): LlmError {
@@ -78,7 +106,42 @@ export function anthropicClient(connection: ProviderConnection): LlmClient {
     };
   }
 
+  async function chatTools(request: ToolRequest): Promise<ToolResponse> {
+    const response = await client.messages.create({
+      model: request.model,
+      max_tokens: MAX_TOKENS,
+      system: request.system,
+      messages: toAnthropicToolMessages(request.messages),
+      tools: request.tools.map((tool) => ({
+        name: tool.name,
+        description: tool.description,
+        input_schema: tool.inputSchema as Anthropic.Tool.InputSchema,
+      })),
+      tool_choice:
+        request.toolChoice === "any" ? { type: "any" } : { type: "tool", name: request.toolChoice.name },
+    });
+    return {
+      text: response.content
+        .filter((block): block is Anthropic.TextBlock => block.type === "text")
+        .map((block) => block.text)
+        .join(""),
+      toolCalls: response.content
+        .filter((block): block is Anthropic.ToolUseBlock => block.type === "tool_use")
+        .map((block) => ({ id: block.id, name: block.name, input: block.input })),
+      inputTokens: response.usage.input_tokens,
+      outputTokens: response.usage.output_tokens,
+      refused: response.stop_reason === "refusal",
+    };
+  }
+
   return {
+    async chatTools(request) {
+      try {
+        return await chatTools(request);
+      } catch (error) {
+        throw mapAnthropicError(error);
+      }
+    },
     async chatJson(request) {
       try {
         return await create(request, true);

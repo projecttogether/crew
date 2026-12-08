@@ -77,6 +77,9 @@ function fakeModel(options: { fail?: boolean } = {}) {
       if (options.fail) throw new Error("connection refused");
       return { text: '{"ok": true}', inputTokens: 7, outputTokens: 3, refused: false };
     },
+    async chatTools() {
+      throw new Error("no tool calls in this test");
+    },
     async listModels() {
       return [{ id: "small-model", name: "Small" }];
     },
@@ -639,6 +642,9 @@ describe("cli tests run", () => {
           outputTokens: 3,
           refused: false,
         };
+      },
+      async chatTools() {
+        throw new Error("no tool calls in this test");
       },
       async listModels() {
         return [];

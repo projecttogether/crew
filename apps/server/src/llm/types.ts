@@ -23,6 +23,36 @@ export type ChatResult = {
   refused: boolean;
 };
 
+/** A tool the model may call; `inputSchema` is a JSON schema of its input object. */
+export type ToolDefinition = { name: string; description: string; inputSchema: Record<string, unknown> };
+
+/** A tool call of the model. `input` is the parsed arguments, or the raw text when they are not JSON. */
+export type ToolCall = { id: string; name: string; input: unknown };
+
+/** A conversation with tool calls, in a form both adapters translate. */
+export type ToolMessage =
+  | { role: "user"; content: ContentPart[] }
+  | { role: "assistant"; text: string; toolCalls: ToolCall[] }
+  | { role: "tool"; results: { callId: string; content: string; isError: boolean }[] };
+
+export type ToolRequest = {
+  model: string;
+  system: string;
+  messages: ToolMessage[];
+  tools: ToolDefinition[];
+  /** "any": the model must call one of the tools; a name: it must call that tool. */
+  toolChoice: "any" | { name: string };
+};
+
+export type ToolResponse = {
+  /** Text next to the tool calls (most models write none). */
+  text: string;
+  toolCalls: ToolCall[];
+  inputTokens: number;
+  outputTokens: number;
+  refused: boolean;
+};
+
 export type ProviderConnection = {
   kind: ProviderKind;
   name: string;
@@ -33,6 +63,8 @@ export type ProviderConnection = {
 /** One provider API. Implementations never log keys or message texts. */
 export interface LlmClient {
   chatJson(request: JsonRequest): Promise<ChatResult>;
+  /** One model turn with tools: what the model wrote and the tools it called. */
+  chatTools(request: ToolRequest): Promise<ToolResponse>;
   listModels(): Promise<{ id: string; name: string | null }[]>;
 }
 

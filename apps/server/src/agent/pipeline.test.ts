@@ -11,6 +11,8 @@ import {
 import { runPipeline, type AgentRuntime } from "./pipeline";
 
 type Reply = Record<string, unknown> | Error;
+type ToolTurn = { id: string; name: string; input: unknown }[];
+let toolTurns: ToolTurn[] = [];
 
 /** Fake models: replies by provider name and request schema ("triage" or "answer"). */
 function fakeModels(replies: Record<string, { triage?: Reply; answer?: Reply }>) {
@@ -22,6 +24,15 @@ function fakeModels(replies: Record<string, { triage?: Reply; answer?: Reply }>)
       if (!reply) throw new LlmError("unavailable", "no reply configured");
       if (reply instanceof Error) throw reply;
       return { text: JSON.stringify(reply), inputTokens: 100, outputTokens: 10, refused: false };
+    },
+    async chatTools(request) {
+      calls.push({
+        provider: connection.name,
+        request: { ...request, schemaName: "tools", schema: {} } as never,
+      });
+      const turn = toolTurns.shift();
+      if (!turn) throw new LlmError("unavailable", "no tool turn configured");
+      return { text: "", inputTokens: 50, outputTokens: 5, refused: false, toolCalls: turn };
     },
     async listModels() {
       return [];
@@ -84,6 +95,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals();
   setLlmClientFactoryForTests(null);
+  toolTurns = [];
 });
 
 const input = (overrides: Partial<Parameters<typeof runPipeline>[0]> = {}) => ({

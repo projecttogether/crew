@@ -205,6 +205,9 @@ describe("agents", () => {
             : JSON.stringify({ status: "answered", answer: "Floor 2.", citedRefs: ["S1"] });
         return { text, inputTokens: 1, outputTokens: 1, refused: false };
       },
+      async chatTools() {
+        throw new Error("no tool calls in this test");
+      },
       async listModels() {
         return [{ id: "m1", name: null }];
       },

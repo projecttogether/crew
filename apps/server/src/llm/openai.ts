@@ -7,6 +7,10 @@ import {
   type JsonRequest,
   type LlmClient,
   type ProviderConnection,
+  type ToolCall,
+  type ToolMessage,
+  type ToolRequest,
+  type ToolResponse,
 } from "./types";
 
 /**
@@ -15,6 +19,19 @@ import {
  * back to plain JSON mode, then to the prompt alone, for APIs that lack it.
  */
 type FormatLevel = "json_schema" | "json_object" | "none";
+
+function userContent(
+  content: JsonRequest["messages"][number]["content"],
+): OpenAI.ChatCompletionContentPart[] {
+  return content.map((part): OpenAI.ChatCompletionContentPart =>
+    part.type === "text"
+      ? { type: "text", text: part.text }
+      : {
+          type: "image_url",
+          image_url: { url: `data:${part.image.mediaType};base64,${part.image.data}` },
+        },
+  );
+}
 
 function toOpenAiMessages(request: JsonRequest): OpenAI.ChatCompletionMessageParam[] {
   const messages: OpenAI.ChatCompletionMessageParam[] = [{ role: "system", content: request.system }];
@@ -26,19 +43,49 @@ function toOpenAiMessages(request: JsonRequest): OpenAI.ChatCompletionMessagePar
       });
       continue;
     }
-    messages.push({
-      role: "user",
-      content: message.content.map((part): OpenAI.ChatCompletionContentPart =>
-        part.type === "text"
-          ? { type: "text", text: part.text }
-          : {
-              type: "image_url",
-              image_url: { url: `data:${part.image.mediaType};base64,${part.image.data}` },
-            },
-      ),
-    });
+    messages.push({ role: "user", content: userContent(message.content) });
   }
   return messages;
+}
+
+/** Tool calls go with the assistant message (`tool_calls`); each result is a `tool` message. */
+function toOpenAiToolMessages(system: string, messages: ToolMessage[]): OpenAI.ChatCompletionMessageParam[] {
+  const result: OpenAI.ChatCompletionMessageParam[] = [{ role: "system", content: system }];
+  for (const message of messages) {
+    if (message.role === "user") result.push({ role: "user", content: userContent(message.content) });
+    else if (message.role === "assistant") {
+      result.push({
+        role: "assistant",
+        content: message.text || null,
+        ...(message.toolCalls.length > 0
+          ? {
+              tool_calls: message.toolCalls.map((call) => ({
+                id: call.id,
+                type: "function" as const,
+                function: {
+                  name: call.name,
+                  arguments: typeof call.input === "string" ? call.input : JSON.stringify(call.input ?? {}),
+                },
+              })),
+            }
+          : {}),
+      });
+    } else {
+      for (const item of message.results) {
+        result.push({ role: "tool", tool_call_id: item.callId, content: item.content });
+      }
+    }
+  }
+  return result;
+}
+
+/** The arguments of a tool call: parsed JSON, or the text itself when it is not JSON (the loop reports it). */
+function parseArguments(text: string): unknown {
+  try {
+    return JSON.parse(text || "{}");
+  } catch {
+    return text;
+  }
 }
 
 export function mapOpenAiError(error: unknown): LlmError {
@@ -58,6 +105,14 @@ export function mapOpenAiError(error: unknown): LlmError {
   if (error instanceof OpenAI.APIError)
     return new LlmError("unavailable", `The provider returned an error (${error.status ?? "no status"})`);
   return new LlmError("unavailable", "The model call failed");
+}
+
+/** An API that rejects `tool_choice` "required" or a named function (some OpenAI-compatible ones). */
+function isToolChoiceRejection(error: unknown): boolean {
+  return (
+    (error instanceof OpenAI.BadRequestError || error instanceof OpenAI.UnprocessableEntityError) &&
+    /tool_choice|required/i.test(error.message)
+  );
 }
 
 function isFormatRejection(error: unknown): boolean {
@@ -105,7 +160,55 @@ export function openAiClient(connection: ProviderConnection): LlmClient {
     };
   }
 
+  async function chatTools(request: ToolRequest, strictChoice: boolean): Promise<ToolResponse> {
+    const choice: OpenAI.ChatCompletionToolChoiceOption = !strictChoice
+      ? "auto"
+      : request.toolChoice === "any"
+        ? "required"
+        : { type: "function", function: { name: request.toolChoice.name } };
+    const completion = await client.chat.completions.create({
+      model: request.model,
+      messages: toOpenAiToolMessages(request.system, request.messages),
+      ...limit,
+      tools: request.tools.map((tool) => ({
+        type: "function" as const,
+        function: { name: tool.name, description: tool.description, parameters: tool.inputSchema },
+      })),
+      tool_choice: choice,
+    });
+    const choiceResult = completion.choices[0];
+    const toolCalls: ToolCall[] = [];
+    for (const call of choiceResult?.message.tool_calls ?? []) {
+      if (call.type !== "function") continue;
+      toolCalls.push({
+        id: call.id,
+        name: call.function.name,
+        input: parseArguments(call.function.arguments),
+      });
+    }
+    return {
+      text: choiceResult?.message.content ?? "",
+      toolCalls,
+      inputTokens: completion.usage?.prompt_tokens ?? 0,
+      outputTokens: completion.usage?.completion_tokens ?? 0,
+      refused: Boolean(choiceResult?.message.refusal) || choiceResult?.finish_reason === "content_filter",
+    };
+  }
+
   return {
+    async chatTools(request) {
+      try {
+        return await chatTools(request, true);
+      } catch (error) {
+        if (!isToolChoiceRejection(error)) throw mapOpenAiError(error);
+        // The loop asks again when the model answers without a tool call.
+        try {
+          return await chatTools(request, false);
+        } catch (retryError) {
+          throw mapOpenAiError(retryError);
+        }
+      }
+    },
     async chatJson(request) {
       const levels: FormatLevel[] = ["json_schema", "json_object", "none"];
       for (const [index, level] of levels.entries()) {
