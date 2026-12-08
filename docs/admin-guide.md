@@ -30,7 +30,10 @@ On the **Slack** page:
 1. Enter the app's name and copy the manifest. In Slack, open
    [Create an app](https://api.slack.com/apps?new_app=1) → **From a
    manifest**, choose the workspace and paste it. The manifest turns on
-   Socket Mode and requests the scopes and events the bot needs.
+   Socket Mode and interactivity (the buttons under issue drafts) and
+   requests the scopes and events the bot needs. For an existing Slack app,
+   paste the new manifest under **App Manifest** in the app's settings and
+   save it; reinstall the app if Slack asks.
 2. **Install to Workspace** and copy the **Bot User OAuth Token**
    (`xoxb-…`).
 3. Under **Basic Information → App-Level Tokens**, create a token with the
@@ -78,14 +81,19 @@ higher limit, connect a GitHub App on the **GitHub** page:
    Give it a name and a homepage URL (any page, for example the admin
    interface's address), and turn off **Webhook → Active**.
 2. Under **Repository permissions**, set **Contents: Read-only**, **Issues:
-   Read and write** and **Metadata: Read-only**. Crew only reads for now;
-   write access to issues is for issue drafts in a later version. Under
+   Read and write** and **Metadata: Read-only**. Crew reads files and
+   issues, and creates an issue only when someone clicks **Create issue**
+   under a draft (a token with only that permission). An existing App that
+   had **Issues: Read-only** needs the new permission, and each
+   installation must accept it (GitHub asks the organization's owners).
+   Under
    **Where can this GitHub App be installed?**, choose **Only on this
    account**, then **Create GitHub App**.
 3. On the App's page, note the **App ID**. Under **Private keys**, choose
    **Generate a private key**; GitHub downloads a `.pem` file.
 4. **Install App** → the organization → **Only select repositories** → the
-   products' repositories.
+   products' repositories. Install it only on product repositories: people
+   in a Product Owner's channels can create issues there.
 5. On the **GitHub** page, enter the App ID, paste the whole `.pem` file,
    save, and **Check**: it lists the repositories the App can read.
 
@@ -160,12 +168,39 @@ up:
 - **Instructions, model, channels, escalation message, name and icon** work
   as for support agents.
 
-A Product Owner answers only when someone mentions the bot, in a channel or
-in a thread; the reply, follow-up and headline options don't apply. Its
-answer links to the lines of the files it cites, at the commit it read, and
-to the issues it cites. Anyone who can mention it in its channels can learn
-what the repository holds through it: give it only channels whose members
-may read the repository.
+A Product Owner answers when someone mentions the bot, in a channel or in a
+thread; the reply, follow-up and headline options don't apply. Its answer
+links to the lines of the files it cites, at the commit it read, and to the
+issues it cites. Anyone who can mention it in its channels can learn what
+the repository holds through it: give it only channels whose members may
+read the repository.
+
+**Watch threads** (on by default): the agent also reads each thread of its
+channels once nobody wrote in it for 10 minutes, and adds one short note
+when it can add something: product context, a conflict with the vision or
+roadmap, related issues, how the product works today, or the offer to draft
+an issue. Most threads get nothing. It never adds a note where it already
+answered or was mentioned, and threads older than 7 days are not read.
+Every thread that goes quiet is sent to the agent's model provider; turn
+the setting off where that is not wanted.
+
+**Issue drafts:** mention the bot and ask for an issue ("create an issue for
+this", "make this a bug report", "Leg dafür ein Ticket an"). The agent first
+looks for an existing issue and names it if there is one. Otherwise it
+posts a draft: a feature request, bug report or documentation change, with
+a title and an English description, and the buttons **Create issue** and
+**Cancel**. Anyone in the channel can click them; the issue is created once,
+in the agent's repository, public if the repository is. Email addresses
+and phone numbers are removed, and links lead only into the repository;
+check the draft for names and internal details before creating it. Without the GitHub App the
+draft has no buttons: copy it by hand. When creating fails, the message
+says why (for a missing permission, what an admin can do) and offers **Try
+again**.
+
+After the update that added these, paste the new Slack manifest into the
+existing Slack app ([Connect Slack](#1-connect-slack)), grant the GitHub App
+**Issues: Read and write** ([Connect GitHub](#4-connect-github-for-product-owners)),
+and invite the bot to the agent's channels as before.
 
 ## 6. Test
 
@@ -180,7 +215,11 @@ given page, a link to a section of it counts too, or saying the phrases under
 **Must say**: either passes), "should stay silent" (thanks, chatter, requests for people),
 "should wait for the request" (headlines), or "should leave it to a person"
 (the pages don't cover it, or only a person can do it: the agent posts its
-escalation message or nothing).
+escalation message or nothing). For a Product Owner, the console and tests
+run as in Slack: with **Treat as a mention** it answers or drafts an issue;
+without, the question and earlier messages are read like a thread that went
+quiet. Its tests can also expect "should post a note" and "should draft an
+issue" (nothing is created on GitHub).
 Run them after every change to the instructions or the knowledge.
 
 **Run all** runs every saved test in the background, four at a time; the
@@ -219,7 +258,8 @@ answer, the pages don't hold the answer.
 
 - **Retention:** days the texts of questions and answers are kept (default
   90). Afterwards only outcome, sources, model, timing and tokens remain. 0
-  stores no texts at all.
+  stores no texts at all. Issue drafts keep their title and description at
+  least a day, so that they can still be created.
 - **Error message:** what agents post when they fail.
 - **Working reaction:** the emoji added to a question while the agent works
   on it (empty for none).

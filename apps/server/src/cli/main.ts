@@ -60,9 +60,10 @@ Settings (lists: providers, knowledge-sources, agents):
 ${SETTINGS.map((setting) => `  ${setting.name.padEnd(width)}  ${setting.label}`).join("\n")}
 
 A test on stdin: {"question": "…", "expectation": "answer", "expectedUrl": "https://…"}
-(expectation: answer, silent, headline or handoff; optional: "headline", the topic
-the question replies to, and "mentioned": true). Progress goes to stderr; failed
-tests are not an error.
+(expectation: answer, silent, headline or handoff; for a Product Owner also note
+or draft; optional: "headline", the topic the question replies to, and
+"mentioned": true; a Product Owner's test without a mention is read like a quiet
+thread). Progress goes to stderr; failed tests are not an error.
 
 Secrets go only on stdin, never in an argument; output shows hints only.
 Exit codes: 0 done, 1 refused (the page's message on stderr), 2 wrong command

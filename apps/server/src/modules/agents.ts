@@ -34,8 +34,11 @@ import type { AppEnv } from "../http/env";
 import { AppError, conflict, notFound, validationError } from "../http/errors";
 import { idParam, jsonBody, requireUser } from "../http/middleware";
 import { loadAgentRuntimes, runtimeFromInput } from "../agent/runtime";
-import { runPipeline, type AgentRuntime, type PipelineResult } from "../agent/pipeline";
+import { runPipeline, type AgentRuntime, type PipelineInput, type PipelineResult } from "../agent/pipeline";
 import { linkedPages, pageOf, replyFor } from "../agent/reply";
+import { runThreadCheck } from "../agent/thread-check";
+import { draftText } from "../agent/issue-drafts";
+import { emptyResult } from "../agent/results";
 import { repositoryStatus } from "../github/snapshot";
 import { channelNames } from "../slack/web";
 import { isoRequired, iso } from "./util";
@@ -83,6 +86,7 @@ async function toAgents(db: DbOrTx, rows: Row[]): Promise<Agent[]> {
     knowledgeSourceIds: links.filter((link) => link.agentId === row.id).map((link) => link.knowledgeSourceId),
     githubRepository: row.githubRepository,
     contextFiles: row.contextFiles,
+    watchThreads: row.watchThreads,
     version: row.version,
     createdAt: isoRequired(row.createdAt),
     updatedAt: isoRequired(row.updatedAt),
@@ -202,6 +206,7 @@ function columns(input: AgentInput) {
     // A support agent keeps no repository; its context files keep their value for a later switch.
     githubRepository: productOwner ? input.githubRepository : null,
     contextFiles: input.contextFiles,
+    watchThreads: input.watchThreads,
   };
 }
 
@@ -304,11 +309,40 @@ function requireModel(runtime: AgentRuntime) {
   }
 }
 
+/**
+ * Runs a message as the bot would in Slack. A Product Owner answers (or
+ * drafts an issue) when mentioned; an unmentioned message is read like a
+ * thread that went quiet (the gate and the note), and stays unread when the
+ * agent does not watch threads or already spoke in the thread.
+ */
+export async function simulate(input: PipelineInput): Promise<PipelineResult> {
+  const { agent } = input;
+  if (agent.role !== "product_owner" || input.mentioned) return runPipeline(input);
+  const silent = (reason: string) => ({ ...emptyResult(), outcome: "silent" as const, reason });
+  if (!agent.watchThreads) return silent("The agent does not watch threads: it reads only mentions");
+  if (input.thread.some((message) => message.role === "agent"))
+    return silent("The agent already spoke in this thread");
+  return runThreadCheck({
+    agent,
+    messages: [...input.thread, { text: input.question }].map((message) => ({
+      author: "person",
+      text: message.text,
+    })),
+  });
+}
+
+/** What the agent would post, as text: the reply, or an issue draft with its sentence. */
+export function postedText(result: PipelineResult, runtime: AgentRuntime, errorMessage: string | null) {
+  const reply = replyFor(result, runtime, errorMessage);
+  if (result.outcome === "drafted" && result.issue) return draftText(reply?.text ?? null, result.issue);
+  return reply?.text ?? null;
+}
+
 async function preview(db: DbOrTx, id: string | null, body: unknown): Promise<PreviewResult> {
   const input = previewInputSchema.parse(body);
   const runtime = await runtimeFor(db, id, input.draft);
   requireModel(runtime);
-  const result = await runPipeline({
+  const result = await simulate({
     agent: runtime,
     question: input.question,
     thread: input.thread,
@@ -317,14 +351,14 @@ async function preview(db: DbOrTx, id: string | null, body: unknown): Promise<Pr
   });
   // Settings only matter for an error, as before; a successful preview needs no further read.
   const errorMessage = result.outcome === "error" ? (await getAppSettings(db)).errorMessage : null;
-  const reply = replyFor(result, runtime, errorMessage);
+  const slackText = postedText(result, runtime, errorMessage);
   return {
     outcome: result.outcome,
     reason: result.reason,
     searchQueries: result.searchQueries,
     sources: result.sources,
     citedRefs: result.citedRefs,
-    slackText: reply?.text ?? null,
+    slackText,
     provider: result.provider,
     model: result.model,
     usedFallback: result.usedFallback,
@@ -403,24 +437,35 @@ export function judge(
   },
 ): { passed: boolean; failure: string | null } {
   if (result.outcome === "error") return { passed: false, failure: `Error: ${result.error ?? "unknown"}` };
+  const posted: Partial<Record<PipelineResult["outcome"], string>> = {
+    answered: "The agent answered",
+    headline: "The agent posted its headline message",
+    note: "The agent posted a note",
+    drafted: "The agent drafted an issue",
+  };
   if (test.expectation === "silent") {
     if (result.slackText === null) return { passed: true, failure: null };
-    const failures: Partial<Record<PipelineResult["outcome"], string>> = {
-      answered: "The agent answered",
-      headline: "The agent posted its headline message",
-    };
-    return { passed: false, failure: failures[result.outcome] ?? "The agent posted its no-answer message" };
+    return { passed: false, failure: posted[result.outcome] ?? "The agent posted its no-answer message" };
   }
   if (test.expectation === "handoff") {
     if (result.outcome === "no_answer" || result.outcome === "silent") return { passed: true, failure: null };
     return {
       passed: false,
       failure:
-        result.outcome === "answered"
-          ? "The agent answered"
-          : "The agent took the message for a headline and waits for the request",
+        result.outcome === "headline"
+          ? "The agent took the message for a headline and waits for the request"
+          : (posted[result.outcome] ?? "The agent answered"),
     };
   }
+  if (test.expectation === "note" || test.expectation === "draft") {
+    const wanted = test.expectation === "note" ? "note" : "drafted";
+    if (result.outcome === wanted) return { passed: true, failure: null };
+    if (result.outcome === "silent")
+      return { passed: false, failure: `The agent stayed silent: ${result.reason ?? "no reason given"}` };
+    if (result.outcome === "no_answer") return { passed: false, failure: "The agent found no answer" };
+    return { passed: false, failure: posted[result.outcome] ?? "The agent did something else" };
+  }
+  if (result.outcome === "drafted") return { passed: false, failure: "The agent drafted an issue instead" };
   if (test.expectation === "headline") {
     if (result.outcome === "headline") return { passed: true, failure: null };
     return {
@@ -433,6 +478,9 @@ export function judge(
   if (result.outcome === "headline")
     return { passed: false, failure: "The agent took the message for a headline and waits for the request" };
   if (result.outcome === "no_answer") return { passed: false, failure: "The agent found no answer" };
+  // Only an answer passes (not a note).
+  if (result.outcome !== "answered")
+    return { passed: false, failure: `${posted[result.outcome] ?? "The agent did something else"} instead` };
   // The expected page or the phrases: either shows the answer has the facts.
   // Phrases count in the answer itself, not in the cited sources' titles below it.
   const mustSay = test.mustSay ?? [];
@@ -472,7 +520,8 @@ export type CaseRun = {
 
 /**
  * Runs a test as the bot would see its message: on its own, or as the
- * poster's reply under their headline.
+ * poster's reply under their headline. A Product Owner's test without a
+ * mention is read like a thread that went quiet (`simulate`).
  */
 export async function runCase(
   runtime: AgentRuntime,
@@ -483,7 +532,7 @@ export async function runCase(
     mentioned?: boolean;
   },
 ): Promise<CaseRun> {
-  const result = await runPipeline({
+  const result = await simulate({
     agent: runtime,
     question: test.question,
     thread: test.headline ? [{ role: "person", text: test.headline }] : [],
@@ -493,7 +542,7 @@ export async function runCase(
     ...(test.headline ? { inThread: true, underHeadline: !test.mentioned } : {}),
   });
   // Tests keep errors without text, unlike the test console.
-  const slackText = replyFor(result, runtime, null)?.text ?? null;
+  const slackText = postedText(result, runtime, null);
   const expectedUrl = test.expectedUrl ?? null;
   const evidence = test.evidence ? comparable(test.evidence) : null;
   const verdict = judge(

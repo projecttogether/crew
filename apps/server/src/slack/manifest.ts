@@ -3,8 +3,10 @@ import { config } from "../config";
 
 /**
  * The Slack app manifest: Socket Mode (no public URL needed), the bot's
- * scopes and events, and the redirect URL for "Sign in with Slack" when the
- * same app signs people in to the admin interface.
+ * scopes and events, interactivity for the buttons of Product Owners' issue
+ * drafts (over Socket Mode, so without a request URL), and the redirect URL
+ * for "Sign in with Slack" when the same app signs people in to the admin
+ * interface.
  */
 export function slackManifest(name: string): Record<string, unknown> {
   const appName = name.trim().slice(0, 35) || "Crew";
@@ -29,7 +31,7 @@ export function slackManifest(name: string): Record<string, unknown> {
       event_subscriptions: {
         bot_events: ["message.channels", "message.groups", "reaction_added", "reaction_removed"],
       },
-      interactivity: { is_enabled: false },
+      interactivity: { is_enabled: true },
       org_deploy_enabled: false,
       socket_mode_enabled: true,
       token_rotation_enabled: false,

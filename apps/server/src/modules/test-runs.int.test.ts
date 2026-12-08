@@ -92,6 +92,7 @@ function agentInput(overrides: Partial<AgentInput> = {}): AgentInput {
     role: "support",
     githubRepository: null,
     contextFiles: [],
+    watchThreads: true,
     ...overrides,
   };
 }

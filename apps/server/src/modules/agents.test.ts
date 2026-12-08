@@ -1,6 +1,16 @@
-import { describe, expect, it } from "vitest";
-import type { PipelineResult } from "../agent/pipeline";
-import { comparable, judge } from "./agents";
+import { describe, expect, it, vi } from "vitest";
+import type { AgentRuntime, PipelineResult } from "../agent/pipeline";
+import { emptyResult } from "../agent/results";
+import { runPipeline } from "../agent/pipeline";
+import { runThreadCheck } from "../agent/thread-check";
+import { comparable, judge, simulate } from "./agents";
+
+vi.mock("../agent/pipeline", () => ({
+  runPipeline: vi.fn(async () => ({ ...emptyResult(), outcome: "answered" })),
+}));
+vi.mock("../agent/thread-check", () => ({
+  runThreadCheck: vi.fn(async () => ({ ...emptyResult(), outcome: "note" })),
+}));
 
 const run = (outcome: PipelineResult["outcome"], slackText: string | null) => ({
   outcome,
@@ -109,6 +119,82 @@ describe("judge", () => {
       passed: false,
       failure: "The answer did not cite https://it.example.org/zoom",
     });
+  });
+});
+
+describe("judge for a Product Owner", () => {
+  it("passes a note test only for a note, and a draft test only for a draft", () => {
+    const note = { expectation: "note", expectedUrl: null };
+    const draft = { expectation: "draft", expectedUrl: null };
+    expect(judge(note, run("note", "Export knows only PNG."))).toEqual({ passed: true, failure: null });
+    expect(judge(note, run("silent", null))).toEqual({
+      passed: false,
+      failure: "The agent stayed silent: Only a topic",
+    });
+    expect(judge(draft, run("drafted", "*Feature request:* PDF"))).toEqual({ passed: true, failure: null });
+    expect(judge(draft, run("answered", "Issue #12 covers it."))).toEqual({
+      passed: false,
+      failure: "The agent answered",
+    });
+  });
+
+  it("fails silent, handoff and answer tests on a note or a draft", () => {
+    expect(judge({ expectation: "silent", expectedUrl: null }, run("note", "A note"))).toEqual({
+      passed: false,
+      failure: "The agent posted a note",
+    });
+    expect(judge({ expectation: "handoff", expectedUrl: null }, run("drafted", "A draft"))).toEqual({
+      passed: false,
+      failure: "The agent drafted an issue",
+    });
+    expect(judge({ expectation: "answer", expectedUrl: null }, run("drafted", "A draft"))).toEqual({
+      passed: false,
+      failure: "The agent drafted an issue instead",
+    });
+    expect(judge({ expectation: "answer", expectedUrl: null }, run("note", "A note"))).toEqual({
+      passed: false,
+      failure: "The agent posted a note instead",
+    });
+  });
+});
+
+describe("simulate", () => {
+  const owner = (overrides: Partial<AgentRuntime> = {}) =>
+    ({ id: "a", role: "product_owner", watchThreads: true, ...overrides }) as AgentRuntime;
+  const input = (
+    agent: AgentRuntime,
+    mentioned: boolean,
+    thread: { role: "person" | "agent"; text: string }[] = [],
+  ) => ({
+    agent,
+    question: "Could the chart export as PDF?",
+    thread,
+    images: [],
+    mentioned,
+  });
+
+  it("runs a Product Owner like Slack: mentions answer, other messages go to the note check", async () => {
+    expect((await simulate(input(owner(), true))).outcome).toBe("answered");
+    expect(vi.mocked(runPipeline)).toHaveBeenCalledTimes(1);
+    expect((await simulate(input(owner(), false, [{ role: "person", text: "We need PDFs" }]))).outcome).toBe(
+      "note",
+    );
+    expect(vi.mocked(runThreadCheck).mock.calls[0]![0].messages).toEqual([
+      { author: "person", text: "We need PDFs" },
+      { author: "person", text: "Could the chart export as PDF?" },
+    ]);
+    expect(await simulate(input(owner({ watchThreads: false }), false))).toMatchObject({
+      outcome: "silent",
+      reason: "The agent does not watch threads: it reads only mentions",
+    });
+    expect(await simulate(input(owner(), false, [{ role: "agent", text: "An answer" }]))).toMatchObject({
+      outcome: "silent",
+      reason: "The agent already spoke in this thread",
+    });
+    expect(vi.mocked(runThreadCheck)).toHaveBeenCalledTimes(1);
+    // A support agent: the pipeline decides, mentioned or not.
+    await simulate(input(owner({ role: "support", watchThreads: false }), false));
+    expect(vi.mocked(runPipeline)).toHaveBeenCalledTimes(2);
   });
 });
 

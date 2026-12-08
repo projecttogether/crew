@@ -35,7 +35,8 @@ export const agentChannelSchema = z.object({
  * and its tools.
  * - support: answers questions in its channels from its knowledge sources.
  * - product_owner: knows one product's GitHub repository (its docs, code and
- *   issues) and answers when someone mentions it.
+ *   issues), answers when someone mentions it, drafts issues on request and
+ *   adds a note to threads that went quiet when it has something to add.
  */
 export const AGENT_ROLES = ["support", "product_owner"] as const;
 export const agentRoleSchema = z.enum(AGENT_ROLES);
@@ -115,6 +116,8 @@ export const agentSchema = z.object({
   githubRepository: z.string().nullable(),
   /** Product Owner: files (or folders, ending in `/`) of the repository that go into every prompt. */
   contextFiles: z.array(z.string()),
+  /** Product Owner: read threads that went quiet and post a note when it adds something. */
+  watchThreads: z.boolean(),
   /** Increases with every change; send it back with an update to detect conflicting edits. */
   version: z.number().int(),
   createdAt: z.string(),
@@ -159,6 +162,7 @@ export const agentInputSchema = z
       )
       .default(null),
     contextFiles: z.array(contextFileSchema).max(20).default(DEFAULT_CONTEXT_FILES),
+    watchThreads: z.boolean().default(true),
   })
   .superRefine((value, ctx) => {
     if (value.role === "product_owner" && !value.githubRepository) {
@@ -224,8 +228,21 @@ export const DEFAULT_HEADLINE_MESSAGE =
 // Test console and saved tests
 // ---------------------------------------------------------------------------
 
-/** headline: the message only named a topic; the agent waits for the request in its thread. */
-export const OUTCOMES = ["pending", "answered", "silent", "headline", "no_answer", "error"] as const;
+/**
+ * headline: the message only named a topic; the agent waits for the request
+ * in its thread. note: a Product Owner added a note to a thread that went
+ * quiet, unasked. drafted: a Product Owner posted an issue draft on request.
+ */
+export const OUTCOMES = [
+  "pending",
+  "answered",
+  "silent",
+  "headline",
+  "no_answer",
+  "error",
+  "note",
+  "drafted",
+] as const;
 export const outcomeSchema = z.enum(OUTCOMES);
 export type Outcome = z.infer<typeof outcomeSchema>;
 
@@ -243,7 +260,10 @@ export const previewInputSchema = z.object({
     .max(20)
     .default([]),
   images: z.array(previewImageSchema).max(3).default([]),
-  /** Answer as if the bot was mentioned. */
+  /**
+   * Answer as if the bot was mentioned. A Product Owner reads an unmentioned
+   * message as a thread that went quiet (note or nothing).
+   */
   mentioned: z.boolean().default(false),
   /** Test unsaved changes: the agent as edited in the form, instead of the saved one. */
   draft: agentInputSchema.optional(),
@@ -293,11 +313,20 @@ export type PreviewResult = z.infer<typeof previewResultSchema>;
 /**
  * headline: the agent takes the question for a headline and waits for the
  * request. handoff: the agent leaves it to a person (no answer: the
- * escalation message, or nothing).
+ * escalation message, or nothing). Product Owners: note: it posts a note in
+ * the thread (the question is the thread, not mentioned); draft: it drafts an
+ * issue (the question mentions it and asks for one; nothing is created).
  */
-export const TEST_EXPECTATIONS = ["answer", "silent", "headline", "handoff"] as const;
+export const TEST_EXPECTATIONS = ["answer", "silent", "headline", "handoff", "note", "draft"] as const;
 export const testExpectationSchema = z.enum(TEST_EXPECTATIONS);
 export type TestExpectation = z.infer<typeof testExpectationSchema>;
+
+/** The expectations that fit an agent's role. */
+export function testExpectationsFor(role: AgentRole): TestExpectation[] {
+  return role === "product_owner"
+    ? ["answer", "handoff", "silent", "note", "draft"]
+    : ["answer", "silent", "headline", "handoff"];
+}
 
 export const agentTestSchema = z.object({
   id: idSchema,

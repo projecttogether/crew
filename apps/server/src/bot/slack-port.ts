@@ -1,4 +1,4 @@
-import type { WebClient } from "@slack/web-api";
+import type { ChatUpdateArguments, WebClient } from "@slack/web-api";
 import type { ImageInput } from "../llm";
 import { cleanSlackText } from "../agent/slack-format";
 import type { ThreadMessage } from "../agent/pipeline";
@@ -6,18 +6,26 @@ import { readLimited } from "../core/read-limited";
 import { slackErrorCode } from "../slack/web";
 import type { MessageEvent } from "./handler";
 
+/** A Block Kit block, as Slack takes it. */
+export type SlackBlock = Extract<ChatUpdateArguments, { blocks: unknown[] }>["blocks"][number];
+
 /** What the bot does in Slack. An interface, so the message handling can be tested without Slack. */
 export interface SlackPort {
   postMessage(message: {
     channel: string;
     /** Null posts a new message instead of a thread reply. */
     threadTs: string | null;
+    /** The message, or with `blocks` the text for notifications. */
     text: string;
+    /** Block Kit blocks (buttons, for example). */
+    blocks?: SlackBlock[];
     /** Keep Slack auto-linking for configured messages. */
     autoLinkUrls?: boolean;
     username: string | null;
     iconUrl: string | null;
   }): Promise<string | null>;
+  /** Replaces a message the bot posted (after a button click, for example). */
+  updateMessage(message: { channel: string; ts: string; text: string; blocks: SlackBlock[] }): Promise<void>;
   addReaction(channel: string, ts: string, name: string): Promise<void>;
   removeReaction(channel: string, ts: string, name: string): Promise<void>;
   /** Earlier messages of a thread, oldest first, without the message `beforeTs` and later ones. */
@@ -34,8 +42,30 @@ export interface SlackPort {
    * who wrote the messages after it; null when the message is gone.
    */
   findMessage(channel: string, threadTs: string, ts: string): Promise<FoundMessage | null>;
+  /**
+   * A thread for a Product Owner's check, oldest first: its first message and
+   * the newest replies, MAX_THREAD_MESSAGES in all; null when it is gone.
+   */
+  threadMessages(channel: string, threadTs: string): Promise<SlackThreadMessage[] | null>;
   downloadImage(file: SlackFile): Promise<ImageInput | null>;
 }
+
+/** Message subtypes a person wrote (a plain message, with files, or a reply sent to the channel too). */
+export const PERSON_SUBTYPES = new Set([undefined, "file_share", "thread_broadcast"]);
+
+/** A message of a thread as Slack has it (raw mrkdwn); the bot's own have its user ID. */
+export type SlackThreadMessage = {
+  ts: string;
+  userId: string | null;
+  fromBot: boolean;
+  subtype?: string;
+  text: string;
+};
+
+/** Messages of a thread a Product Owner reads at most. */
+export const MAX_THREAD_MESSAGES = 100;
+/** Pages of replies read at most (200 messages each). */
+const MAX_REPLY_PAGES = 10;
 
 export type ThreadAuthor = { ts: string; userId: string | null; fromBot: boolean };
 
@@ -73,10 +103,11 @@ export function isSlackFileUrl(value: string): boolean {
 
 export function webSlackPort(client: WebClient, botToken: string): SlackPort {
   return {
-    async postMessage({ channel, threadTs, text, username, iconUrl, autoLinkUrls }) {
+    async postMessage({ channel, threadTs, text, blocks, username, iconUrl, autoLinkUrls }) {
       const base = {
         channel,
         text,
+        ...(blocks ? { blocks } : {}),
         // Keep explicit citations and mrkdwn, but do not auto-link model text.
         ...(autoLinkUrls ? {} : { parse: "none" as const }),
         unfurl_links: false,
@@ -101,6 +132,13 @@ export function webSlackPort(client: WebClient, botToken: string): SlackPort {
       } catch (error) {
         // Plain SDK errors can include arbitrary response header values.
         throw Object.assign(new Error("Could not post the Slack message"), { code: slackErrorCode(error) });
+      }
+    },
+    async updateMessage({ channel, ts, text, blocks }) {
+      try {
+        await client.chat.update({ channel, ts, text, blocks, parse: "none" });
+      } catch (error) {
+        throw Object.assign(new Error("Could not update the Slack message"), { code: slackErrorCode(error) });
       }
     },
     async addReaction(channel, ts, name) {
@@ -170,6 +208,39 @@ export function webSlackPort(client: WebClient, botToken: string): SlackPort {
             fromBot: Boolean(candidate.bot_id),
           })),
       };
+    },
+    async threadMessages(channel, threadTs) {
+      const messages: SlackThreadMessage[] = [];
+      let cursor: string | undefined;
+      try {
+        for (let page = 0; page < MAX_REPLY_PAGES; page += 1) {
+          const response = await client.conversations.replies({
+            channel,
+            ts: threadTs,
+            limit: 200,
+            ...(cursor ? { cursor } : {}),
+          });
+          for (const message of response.messages ?? []) {
+            if (!message.ts) continue;
+            messages.push({
+              ts: message.ts,
+              userId: message.user ?? null,
+              fromBot: Boolean(message.bot_id),
+              subtype: (message as { subtype?: string }).subtype,
+              text: message.text ?? "",
+            });
+          }
+          cursor = response.response_metadata?.next_cursor || undefined;
+          if (!cursor) break;
+        }
+      } catch (error) {
+        if (slackErrorCode(error) === "thread_not_found") return null;
+        throw Object.assign(new Error("Could not read the Slack thread"), { code: slackErrorCode(error) });
+      }
+      if (messages.length === 0) return null;
+      // The first message names the topic; the newest replies are the discussion.
+      const [first, ...replies] = messages;
+      return [first!, ...replies.slice(-(MAX_THREAD_MESSAGES - 1))];
     },
     async downloadImage(file) {
       const url = file.url_private_download ?? file.url_private;

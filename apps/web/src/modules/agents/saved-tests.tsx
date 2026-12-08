@@ -7,8 +7,9 @@ import { z } from "zod";
 import {
   agentTestInputSchema,
   mustSaySchema,
-  TEST_EXPECTATIONS,
+  testExpectationsFor,
   TEST_SCHEDULES,
+  type AgentRole,
   type AgentTest,
   type AgentTestInput,
   type TestSchedule,
@@ -93,6 +94,8 @@ const testFormSchema = agentTestInputSchema.extend({
 /** Adds or edits a saved test: a question and the expected behavior. */
 export function TestDialog(props: {
   agentId: string;
+  /** The saved agent's role: which expectations fit. */
+  role: AgentRole;
   test?: AgentTest;
   initial?: AgentTestInput;
   onClose: () => void;
@@ -197,7 +200,7 @@ export function TestDialog(props: {
                   {t("expectation")}
                 </FieldLegend>
                 <RadioGroup value={field.value} onValueChange={field.onChange}>
-                  {TEST_EXPECTATIONS.map((value) => (
+                  {testExpectationsFor(props.role).map((value) => (
                     <Field key={value} orientation="horizontal">
                       <RadioGroupItem value={value} id={`${id}-expect-${value}`} />
                       <FieldContent>
@@ -375,7 +378,11 @@ function TestRow(props: {
             ? t("expectHeadline")
             : test.expectation === "handoff"
               ? t("expectHandoff")
-              : expectAnswer(t, test)}
+              : test.expectation === "note"
+                ? t("expectNote")
+                : test.expectation === "draft"
+                  ? t("expectDraft")
+                  : expectAnswer(t, test)}
       </p>
       <div className="flex flex-wrap items-center gap-2">
         <ResultBadge test={test} />

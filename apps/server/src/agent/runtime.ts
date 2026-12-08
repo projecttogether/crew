@@ -73,6 +73,7 @@ function build(
       fields.role === "product_owner" && owner && name
         ? { owner, name, credentials: github, contextFiles: fields.contextFiles }
         : null,
+    watchThreads: fields.role === "product_owner" && fields.watchThreads,
   };
 }
 
@@ -142,6 +143,7 @@ export async function loadAgentRuntimes(db: DbOrTx, onlyId?: string): Promise<Ag
         readImages: row.readImages,
         githubRepository: row.githubRepository,
         contextFiles: row.contextFiles,
+        watchThreads: row.watchThreads,
       },
       channels.filter((channel) => channel.agentId === row.id).map((channel) => channel.channelId),
       links.filter((link) => link.agentId === row.id).map((link) => link.knowledgeSourceId),

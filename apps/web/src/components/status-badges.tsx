@@ -5,7 +5,9 @@ import {
   CircleEllipsis,
   CircleHelp,
   CircleMinus,
+  FilePlus,
   Loader,
+  MessageSquareText,
 } from "lucide-react";
 import type { Outcome } from "@crew/shared/api/agents";
 import type { BotState } from "@crew/shared/api/status";
@@ -21,6 +23,8 @@ export const outcomeMessages = defineMessages({
     headline: "Waits for the request",
     no_answer: "No answer found",
     error: "Error",
+    note: "Added a note",
+    drafted: "Drafted an issue",
   },
   de: {
     pending: "In Bearbeitung",
@@ -29,6 +33,8 @@ export const outcomeMessages = defineMessages({
     headline: "Wartet auf die Anfrage",
     no_answer: "Keine Antwort gefunden",
     error: "Fehler",
+    note: "Hat eine Notiz ergänzt",
+    drafted: "Hat ein Issue entworfen",
   },
 });
 
@@ -39,6 +45,8 @@ const OUTCOME_STYLE: Record<Outcome, string> = {
   headline: "border-primary/30 text-primary",
   no_answer: "bg-warning/15 text-foreground border-warning/40",
   error: "bg-destructive/10 text-destructive border-destructive/30",
+  note: "bg-success/15 text-success border-success/30",
+  drafted: "bg-success/15 text-success border-success/30",
 };
 
 const OUTCOME_ICON = {
@@ -48,6 +56,8 @@ const OUTCOME_ICON = {
   headline: CircleEllipsis,
   no_answer: CircleHelp,
   error: CircleAlert,
+  note: MessageSquareText,
+  drafted: FilePlus,
 } satisfies Record<Outcome, unknown>;
 
 /** What the agent did with a message. */

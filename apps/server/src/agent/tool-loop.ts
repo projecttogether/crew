@@ -26,7 +26,17 @@ export type ToolLoopOptions<T> = {
   /** The first user turn: the data and the conversation. */
   content: ContentPart[];
   tools: LoopTool[];
-  final: { description: string; inputSchema: Record<string, unknown>; schema: z.ZodType<T> };
+  final: {
+    description: string;
+    inputSchema: Record<string, unknown>;
+    schema: z.ZodType<T>;
+    /**
+     * A rule the schema cannot express (e.g. "search before you draft"): the
+     * reason a valid answer is sent back, or null to accept it. Checked once,
+     * and only while the tool budget lasts; the next answer is accepted.
+     */
+    check?: (value: T, calls: ToolLoopResult<T>["calls"]) => string | null;
+  };
   maxCalls?: number;
   maxMs?: number;
   now?: () => number;
@@ -34,8 +44,8 @@ export type ToolLoopOptions<T> = {
 
 export type ToolLoopResult<T> = {
   value: T;
-  /** The tools called, in order, with their input. */
-  calls: { name: string; input: unknown }[];
+  /** The tools called, in order, with their input and whether they returned a result (not an error). */
+  calls: { name: string; input: unknown; ok: boolean }[];
   /** The results the model got, as text. */
   outputs: string[];
 };
@@ -48,7 +58,8 @@ export function wrapResult(tool: string, text: string): string {
 /**
  * Runs the model with the tools until it calls final_answer: at most
  * `maxCalls` tool calls and `maxMs`; then one last request offers only
- * final_answer. An answer that does not validate gets one correction round.
+ * final_answer. An answer that does not validate gets one correction round,
+ * and one that breaks the `check` rule is sent back once.
  * The main model and the fallback model take turns as in `ModelCaller`.
  */
 export async function runToolLoop<T>(options: ToolLoopOptions<T>): Promise<ToolLoopResult<T>> {
@@ -69,6 +80,7 @@ export async function runToolLoop<T>(options: ToolLoopOptions<T>): Promise<ToolL
   const calls: ToolLoopResult<T>["calls"] = [];
   const outputs: string[] = [];
   let corrected = false;
+  let checked = false;
   let nudged = 0;
   let turns = 0;
   const budgetLeft = () => calls.length < maxCalls && now() < deadline;
@@ -104,7 +116,16 @@ export async function runToolLoop<T>(options: ToolLoopOptions<T>): Promise<ToolL
     const results: Extract<ToolMessage, { role: "tool" }>["results"] = [];
     for (const call of response.toolCalls.filter((item) => item.name === FINAL_ANSWER)) {
       const parsed = options.final.schema.safeParse(call.input);
-      if (parsed.success) return { value: parsed.data, calls, outputs };
+      if (parsed.success) {
+        const problem =
+          !checked && budgetLeft() && turns < maxCalls
+            ? (options.final.check?.(parsed.data, calls) ?? null)
+            : null;
+        if (!problem) return { value: parsed.data, calls, outputs };
+        checked = true;
+        results.push({ callId: call.id, content: problem, isError: true });
+        continue;
+      }
       if (corrected) throw new LlmError("invalid_output", "The model did not return a usable answer");
       corrected = true;
       const problem = parsed.error.issues
@@ -130,7 +151,8 @@ export async function runToolLoop<T>(options: ToolLoopOptions<T>): Promise<ToolL
         });
         continue;
       }
-      calls.push({ name: call.name, input: call.input });
+      const entry = { name: call.name, input: call.input, ok: true };
+      calls.push(entry);
       let text: string;
       let isError = false;
       try {
@@ -146,6 +168,7 @@ export async function runToolLoop<T>(options: ToolLoopOptions<T>): Promise<ToolL
           text = "The tool failed. Try another way, or answer with what you have.";
         }
       }
+      entry.ok = !isError;
       outputs.push(text);
       results.push({ callId: call.id, content: wrapResult(call.name, text), isError });
     }

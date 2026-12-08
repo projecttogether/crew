@@ -24,6 +24,7 @@ export class GithubError extends Error {
       | "rate_limited"
       | "too_large"
       | "timeout"
+      | "unprocessable"
       | "unavailable",
     message: string,
   ) {
@@ -103,6 +104,7 @@ export async function responseError(response: Response, notFound: string): Promi
   if (status === 403)
     return new GithubError("authentication", "The GitHub App lacks a permission for this (HTTP 403)");
   if (status === 404) return new GithubError("not_found", notFound);
+  if (status === 422) return new GithubError("unprocessable", "GitHub refused the request (HTTP 422)");
   return new GithubError("unavailable", `GitHub returned an error (HTTP ${status})`);
 }
 

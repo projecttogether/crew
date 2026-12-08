@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { WebClient } from "@slack/web-api";
-import { isSlackFileUrl, webSlackPort } from "./slack-port";
+import { isSlackFileUrl, MAX_THREAD_MESSAGES, webSlackPort } from "./slack-port";
 
 describe("isSlackFileUrl", () => {
   it("accepts Slack's own https hosts only", () => {
@@ -54,6 +54,77 @@ it.each([false, true])("sanitizes posting failures, with customization retry %s"
   ).rejects.toMatchObject({ message: "Could not post the Slack message", code: "request_failed" });
   expect(postMessage).toHaveBeenCalledTimes(customize ? 2 : 1);
   if (customize) expect(postMessage.mock.calls[1]?.[0]).not.toHaveProperty("username");
+});
+
+it("posts blocks with a text for notifications", async () => {
+  const postMessage = vi.fn().mockResolvedValue({ ts: "1.000001" });
+  const port = webSlackPort({ chat: { postMessage } } as unknown as WebClient, "xoxb-test-token");
+  const blocks = [{ type: "section", text: { type: "mrkdwn", text: "Draft", verbatim: true } }];
+  await port.postMessage({
+    channel: "C1",
+    text: "Draft",
+    blocks,
+    threadTs: "1.0",
+    username: null,
+    iconUrl: null,
+  });
+  expect(postMessage).toHaveBeenCalledWith(
+    expect.objectContaining({ channel: "C1", text: "Draft", blocks, thread_ts: "1.0", parse: "none" }),
+  );
+});
+
+it("updates a message and sanitizes failures", async () => {
+  const update = vi.fn().mockResolvedValueOnce({ ok: true }).mockRejectedValueOnce(new Error("detail"));
+  const port = webSlackPort({ chat: { update } } as unknown as WebClient, "xoxb-test-token");
+  const message = { channel: "C1", ts: "2.000001", text: "Created", blocks: [] };
+  await port.updateMessage(message);
+  expect(update).toHaveBeenCalledWith({ ...message, parse: "none" });
+  await expect(port.updateMessage(message)).rejects.toMatchObject({
+    message: "Could not update the Slack message",
+    code: "request_failed",
+  });
+});
+
+describe("threadMessages", () => {
+  const message = (index: number) => ({
+    ts: `1.${String(index).padStart(6, "0")}`,
+    user: "U1",
+    text: `m${index}`,
+  });
+
+  it("reads every page and keeps the first message and the newest replies", async () => {
+    const all = Array.from({ length: 250 }, (_, index) => message(index));
+    const replies = vi
+      .fn()
+      .mockResolvedValueOnce({ messages: all.slice(0, 200), response_metadata: { next_cursor: "next" } })
+      .mockResolvedValueOnce({ messages: all.slice(200), response_metadata: { next_cursor: "" } });
+    const port = webSlackPort({ conversations: { replies } } as unknown as WebClient, "xoxb-test-token");
+    const thread = await port.threadMessages("C1", "1.000000");
+    expect(replies).toHaveBeenCalledTimes(2);
+    expect(replies.mock.calls[1]?.[0]).toMatchObject({ channel: "C1", ts: "1.000000", cursor: "next" });
+    expect(thread).toHaveLength(MAX_THREAD_MESSAGES);
+    expect(thread![0]).toEqual({
+      ts: "1.000000",
+      userId: "U1",
+      fromBot: false,
+      subtype: undefined,
+      text: "m0",
+    });
+    expect(thread![1]!.ts).toBe("1.000151");
+    expect(thread!.at(-1)!.ts).toBe("1.000249");
+  });
+
+  it("is null for a thread that is gone, and sanitizes other failures", async () => {
+    const replies = vi
+      .fn()
+      .mockRejectedValueOnce({ data: { error: "thread_not_found" } })
+      .mockRejectedValueOnce(new Error("detail"));
+    const port = webSlackPort({ conversations: { replies } } as unknown as WebClient, "xoxb-test-token");
+    expect(await port.threadMessages("C1", "1.0")).toBeNull();
+    await expect(port.threadMessages("C1", "1.0")).rejects.toMatchObject({
+      message: "Could not read the Slack thread",
+    });
+  });
 });
 
 describe("downloadImage", () => {

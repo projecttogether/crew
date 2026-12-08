@@ -59,6 +59,7 @@ const agent: Agent = {
   knowledgeSourceIds: [SOURCE_ID],
   githubRepository: null,
   contextFiles: [],
+  watchThreads: true,
   version: 3,
   createdAt: AT,
   updatedAt: AT,
@@ -336,13 +337,20 @@ describe("pages", () => {
     await userEvent.click(screen.getByRole("radio", { name: "Product Owner" }));
     expect(await screen.findByLabelText("Repository")).toBeInTheDocument();
     expect(screen.getByLabelText("Context files")).toHaveValue("docs/VISION.md\nCONTEXT.md");
-    expect(
-      screen.getByText(/A Product Owner answers only when someone mentions the bot/),
-    ).toBeInTheDocument();
+    expect(screen.getByText(/A Product Owner answers when someone mentions the bot/)).toBeInTheDocument();
+    expect(screen.getByRole("switch", { name: "Watch threads" })).toBeChecked();
+    expect(screen.getByText(/adds a note to quiet threads when it can help/)).toBeInTheDocument();
+    expect(screen.getByText("When it finds no answer")).toBeInTheDocument();
     expect(screen.queryByText("Questions in the channel")).not.toBeInTheDocument();
     expect(screen.queryByText("Wait for the request after a headline")).not.toBeInTheDocument();
     // Unchanged default instructions follow the role.
     expect(screen.getByLabelText("Instructions")).toHaveValue(DEFAULT_PRODUCT_OWNER_INSTRUCTIONS);
+    await userEvent.click(screen.getByRole("tab", { name: "Test" }));
+    expect(await screen.findByLabelText("Question")).toHaveAttribute(
+      "placeholder",
+      "Should the weekly report also show last year's numbers?",
+    );
+    await userEvent.click(screen.getByRole("tab", { name: "Settings" }));
     await userEvent.click(screen.getByRole("radio", { name: "Support" }));
     expect(screen.getByLabelText("Instructions")).toHaveValue(DEFAULT_INSTRUCTIONS);
   });

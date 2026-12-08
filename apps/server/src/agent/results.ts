@@ -11,6 +11,26 @@ export const answerSchema = z.object({
   citedRefs: z.array(z.string()),
 });
 
+/** An issue a Product Owner drafted (final_answer's `issue`). */
+const issueSchema = z.object({
+  kind: z.enum(["feature", "bug", "documentation"]),
+  // Cut to 80 characters once Slack markup is removed.
+  title: z.string().trim().min(1),
+  body: z.string().trim().min(1),
+});
+
+/** A Product Owner's final_answer: the answer, plus an issue draft when one was asked for. */
+export const productOwnerAnswerSchema = answerSchema
+  .extend({
+    status: z.enum(["answered", "no_answer", "draft_issue"]),
+    // Providers without strict structured output may leave it out.
+    issue: issueSchema.nullable().default(null),
+  })
+  .refine((answer) => answer.status !== "draft_issue" || answer.issue !== null, {
+    message: 'a draft needs the issue (kind, title and body) when status is "draft_issue"',
+    path: ["issue"],
+  });
+
 export function errorMessage(error: unknown): string {
   if (error instanceof LlmError || error instanceof SearchError || error instanceof GithubError)
     return error.message;

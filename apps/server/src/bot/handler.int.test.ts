@@ -43,6 +43,7 @@ function agent(overrides: Partial<AgentRuntime> = {}): AgentRuntime {
     fallback: null,
     sources: [],
     repository: null,
+    watchThreads: false,
     ...overrides,
   };
 }
@@ -107,6 +108,8 @@ function fakeSlack(authors: ThreadAuthor[] = [], found: FoundMessage | null = nu
     threadHistory: vi.fn(async () => [{ role: "person" as const, text: "earlier" }]),
     threadAuthors: vi.fn(async () => authors),
     findMessage: vi.fn(async () => found),
+    updateMessage: vi.fn(async () => undefined),
+    threadMessages: vi.fn(async () => null),
     downloadImage: vi.fn(async () => null),
   };
   return { port, posted, reactions };

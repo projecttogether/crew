@@ -56,6 +56,7 @@ function agentInput(overrides: Partial<AgentInput> = {}): AgentInput {
     role: "support",
     githubRepository: null,
     contextFiles: [],
+    watchThreads: true,
     ...overrides,
   };
 }
@@ -420,6 +421,7 @@ describe("product owner agents", () => {
         role: "product_owner",
         githubRepository: "example-org/app",
         contextFiles: ["docs/VISION.md", "docs/"],
+        watchThreads: false,
       }),
     });
     expect(created.status).toBe(201);
@@ -427,6 +429,7 @@ describe("product owner agents", () => {
       role: "product_owner",
       githubRepository: "example-org/app",
       contextFiles: ["docs/VISION.md", "docs/"],
+      watchThreads: false,
     });
 
     clearSnapshotsForTests();
@@ -447,6 +450,7 @@ describe("product owner agents", () => {
       role: _role,
       githubRepository: _repository,
       contextFiles: _files,
+      watchThreads: _watch,
       ...old
     } = agentInput({
       name: "Support",
@@ -454,7 +458,8 @@ describe("product owner agents", () => {
     });
     const support = await request("POST", "/api/v1/agents", { userId: admin.id, body: old });
     expect(support.status).toBe(201);
-    expect(support.body).toMatchObject({ role: "support", githubRepository: null });
+    // Watching threads is on by default; only Product Owners use it.
+    expect(support.body).toMatchObject({ role: "support", githubRepository: null, watchThreads: true });
     const none = await request("GET", `/api/v1/agents/${support.body.id}/repository`, { userId: admin.id });
     expect(none.status).toBe(409);
   });

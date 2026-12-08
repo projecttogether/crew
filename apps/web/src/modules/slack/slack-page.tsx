@@ -140,6 +140,7 @@ function ManifestStep() {
           {t("openSlack")}
         </a>
       </Button>
+      <p className="text-muted-foreground text-sm">{t("manifestUpdate")}</p>
     </Step>
   );
 }

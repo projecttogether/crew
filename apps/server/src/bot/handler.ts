@@ -1,6 +1,6 @@
-import { and, eq, gt, inArray, lt, or, sql } from "drizzle-orm";
-import type { Db } from "../db/client";
-import { exchanges } from "../db/schema";
+import { and, eq, gt, inArray, isNull, lt, or, sql } from "drizzle-orm";
+import type { Db, DbOrTx } from "../db/client";
+import { exchanges, issueDrafts } from "../db/schema";
 import { cleanSlackText } from "../agent/slack-format";
 import {
   runPipeline as defaultRunPipeline,
@@ -10,10 +10,12 @@ import {
   type ThreadMessage,
 } from "../agent/pipeline";
 import { replyFor, type Reply } from "../agent/reply";
+import { draftMessage } from "../agent/issue-drafts";
 import type { ImageInput } from "../llm";
 import { logger } from "../logger";
 import type { BotConfig } from "./config-store";
-import type { SlackFile, SlackPort } from "./slack-port";
+import { PERSON_SUBTYPES, type SlackFile, type SlackPort } from "./slack-port";
+import { recordThreadActivity } from "./thread-watch";
 
 /** The parts of a Slack message event the bot reads. */
 export type MessageEvent = {
@@ -36,8 +38,6 @@ export type ReactionEvent = {
   item?: { type?: string; channel?: string; ts?: string };
 };
 
-/** Message subtypes that carry a person's question. */
-const HANDLED_SUBTYPES = new Set([undefined, "file_share", "thread_broadcast"]);
 /** Events older than this are skipped (a backlog after downtime gets no late answers). */
 const MAX_EVENT_AGE_MS = 15 * 60_000;
 const MAX_IMAGES = 3;
@@ -155,7 +155,7 @@ export async function handleMessage(deps: HandlerDeps, event: MessageEvent, turn
   const drop = async () => {
     if (turn) await forget(deps.db, turn.exchangeId);
   };
-  if (!HANDLED_SUBTYPES.has(event.subtype)) return drop();
+  if (!PERSON_SUBTYPES.has(event.subtype)) return drop();
   if (!event.user || event.bot_id) return drop();
   const agent = current.agentsByChannel.get(event.channel);
   if (!agent || !current.slack) return drop();
@@ -165,6 +165,12 @@ export async function handleMessage(deps: HandlerDeps, event: MessageEvent, turn
   if (now - Number(event.ts) * 1000 > MAX_EVENT_AGE_MS) {
     logger.info({ channelId: event.channel }, "skipping an old message");
     return drop();
+  }
+  // A Product Owner that watches threads checks this one once it went quiet.
+  if (!turn && agent.watchThreads) {
+    await recordThreadActivity(deps.db, agent, event).catch((error: unknown) =>
+      logger.warn({ err: error, agentId: agent.id }, "could not record thread activity"),
+    );
   }
 
   const { consider, mentioned, underHeadline, headlinePending } = await shouldConsider(
@@ -286,13 +292,17 @@ async function answerMessage(deps: HandlerDeps, answering: Answering): Promise<v
       underHeadline,
     });
     reply = replyFor(result, agent, current.settings.errorMessage);
-    // The outcome is stored before the reply is posted, so that a restart in
-    // between never posts it twice: only exchanges still pending are resumed.
-    // When the database fails here, the bot answers anyway.
-    await recordResult(deps.db, exchangeId, { result, reply, keepText, postError: null }).catch(
-      (error: unknown) => logger.warn({ err: error, agentId: agent.id }, "could not record the result"),
-    );
-    if (reply?.text) {
+    if (result.outcome === "drafted" && result.issue) {
+      answerTs = await postDraft(deps, { event, exchangeId, agent, result, reply, keepText, threadTs });
+    } else {
+      // The outcome is stored before the reply is posted, so that a restart in
+      // between never posts it twice: only exchanges still pending are resumed.
+      // When the database fails here, the bot answers anyway.
+      await recordResult(deps.db, exchangeId, { result, reply, keepText, postError: null }).catch(
+        (error: unknown) => logger.warn({ err: error, agentId: agent.id }, "could not record the result"),
+      );
+    }
+    if (reply?.text && result.outcome !== "drafted") {
       answerTs = await slack.postMessage({
         channel: event.channel,
         threadTs,
@@ -323,9 +333,65 @@ async function answerMessage(deps: HandlerDeps, answering: Answering): Promise<v
   });
 }
 
+/**
+ * Stores an issue draft and the exchange's outcome in one transaction, then
+ * posts the draft with its buttons and remembers the message. Nothing is
+ * posted when storing fails (a draft without its row could not be created).
+ */
+async function postDraft(
+  deps: HandlerDeps,
+  drafting: {
+    event: MessageEvent;
+    exchangeId: string;
+    agent: AgentRuntime;
+    result: PipelineResult;
+    reply: Reply | null;
+    keepText: boolean;
+    threadTs: string;
+  },
+): Promise<string | null> {
+  const { event, exchangeId, agent, result, reply, keepText, threadTs } = drafting;
+  const issue = result.issue!;
+  const draft = await deps.db.transaction(async (tx) => {
+    const [row] = await tx
+      .insert(issueDrafts)
+      .values({
+        agentId: agent.id,
+        channelId: event.channel,
+        threadTs,
+        repository: issue.repository,
+        requestedBy: event.user ?? null,
+        kind: issue.kind,
+        title: issue.title,
+        body: issue.body,
+      })
+      .returning({ id: issueDrafts.id });
+    await recordResult(tx, exchangeId, { result, reply, keepText, postError: null });
+    return row!;
+  });
+  const message = draftMessage({ ...issue, id: draft.id, status: "open", intro: reply?.text ?? null });
+  const ts = await deps.slack.postMessage({
+    channel: event.channel,
+    threadTs,
+    ...message,
+    username: agent.displayName,
+    iconUrl: agent.iconUrl,
+  });
+  // Only where a click has not bound it yet, and without touching updated_at: an early
+  // click's attempt (status + updated_at) must still hold when its issue is created.
+  await deps.db
+    .update(issueDrafts)
+    .set({ messageTs: ts })
+    .where(and(eq(issueDrafts.id, draft.id), isNull(issueDrafts.messageTs)))
+    .catch((error: unknown) =>
+      logger.warn({ err: error, agentId: agent.id }, "could not record the draft message"),
+    );
+  return ts;
+}
+
 /** Writes what the agent did into the message's exchange. */
 async function recordResult(
-  db: Db,
+  db: DbOrTx,
   exchangeId: string,
   values: {
     result: PipelineResult | null;

@@ -140,7 +140,7 @@ In a running container, the command is just `cli …`
 | `cli settings test github`                                     | The GitHub page's **Check**: the App and the repositories it can read                          |
 | `cli settings show providers --id <id> --models`               | The models the provider lists                                                                  |
 | `cli settings show slack --channels`                           | The channels the bot can see, with their IDs                                                   |
-| `cli settings show slack --manifest [--name <app name>]`       | The manifest for a new Slack app                                                               |
+| `cli settings show slack --manifest [--name <app name>]`       | The manifest for a new Slack app, or to update an existing one (Features → App Manifest)       |
 | `cli help`                                                     | The commands and the setting names                                                             |
 
 The settings: `providers`, `knowledge-sources` and `agents` are lists;
