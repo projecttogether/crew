@@ -155,6 +155,7 @@ export function TestDialog(props: {
               rows={3}
               maxLength={4000}
               aria-invalid={errors.question ? true : undefined}
+              data-sensitive
               {...form.register("question")}
             />
             <FieldError errors={[errors.question]} />
@@ -170,6 +171,7 @@ export function TestDialog(props: {
               maxLength={4000}
               aria-invalid={errors.headline ? true : undefined}
               aria-describedby={`${id}-headline-hint`}
+              data-sensitive
               {...form.register("headline")}
             />
             <FieldDescription id={`${id}-headline-hint`}>{t("testHeadlineHint")}</FieldDescription>
@@ -228,6 +230,7 @@ export function TestDialog(props: {
                 placeholder="https://wiki.example.org/page"
                 aria-invalid={errors.expectedUrl ? true : undefined}
                 aria-describedby={`${id}-url-hint`}
+                data-sensitive
                 {...form.register("expectedUrl")}
               />
               <FieldDescription id={`${id}-url-hint`}>{t("expectedUrlHint")}</FieldDescription>
@@ -244,6 +247,7 @@ export function TestDialog(props: {
                 rows={2}
                 aria-invalid={errors.mustSay ? true : undefined}
                 aria-describedby={`${id}-must-say-hint`}
+                data-sensitive
                 {...form.register("mustSay")}
               />
               <FieldDescription id={`${id}-must-say-hint`}>{t("mustSayHint")}</FieldDescription>
@@ -262,6 +266,7 @@ export function TestDialog(props: {
                 maxLength={2000}
                 aria-invalid={errors.evidence ? true : undefined}
                 aria-describedby={`${id}-evidence-hint`}
+                data-sensitive
                 {...form.register("evidence")}
               />
               <FieldDescription id={`${id}-evidence-hint`}>{t("evidenceHint")}</FieldDescription>
@@ -337,12 +342,14 @@ function TestRow(props: {
   return (
     <li className="grid gap-2 rounded-md border p-3">
       {test.headline ? (
-        <p className="text-muted-foreground text-xs break-words">
+        <p className="text-muted-foreground text-xs break-words" data-sensitive>
           {t("underHeadline", { headline: test.headline })}
         </p>
       ) : null}
       <div className="flex items-start gap-2">
-        <p className="min-w-0 flex-1 text-sm font-medium break-words whitespace-pre-wrap">{test.question}</p>
+        <p className="min-w-0 flex-1 text-sm font-medium break-words whitespace-pre-wrap" data-sensitive>
+          {test.question}
+        </p>
         <Button
           type="button"
           variant="outline"
@@ -371,7 +378,13 @@ function TestRow(props: {
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
-      <p className="text-muted-foreground text-sm break-words">
+      {/* The expected page and phrases are the organization's content. */}
+      <p
+        className="text-muted-foreground text-sm break-words"
+        data-sensitive={
+          test.expectation === "answer" && (test.expectedUrl || test.mustSay.length) ? true : undefined
+        }
+      >
         {test.expectation === "silent"
           ? t("expectSilent")
           : test.expectation === "headline"
@@ -393,11 +406,17 @@ function TestRow(props: {
           </span>
         ) : null}
       </div>
-      {test.lastFailure ? <p className="text-destructive text-sm">{test.lastFailure}</p> : null}
+      {test.lastFailure ? (
+        <p className="text-destructive text-sm" data-sensitive>
+          {test.lastFailure}
+        </p>
+      ) : null}
       {test.lastAnswer ? (
         <details className="text-sm">
           <summary className="text-muted-foreground cursor-pointer">{t("lastAnswer")}</summary>
-          <p className="bg-muted mt-2 rounded-md p-3 whitespace-pre-wrap">{test.lastAnswer}</p>
+          <p className="bg-muted mt-2 rounded-md p-3 whitespace-pre-wrap" data-sensitive>
+            {test.lastAnswer}
+          </p>
         </details>
       ) : null}
     </li>

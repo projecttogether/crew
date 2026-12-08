@@ -65,7 +65,7 @@ function ItemList({ items, title }: { items: TestRunItem[]; title?: string }) {
             ) : (
               <CircleX className="text-destructive mt-0.5 size-4 shrink-0" aria-hidden />
             )}
-            <span className="min-w-0 break-words">
+            <span className="min-w-0 break-words" data-sensitive>
               {item.question}
               {item.failure ? <span className="text-muted-foreground block">{item.failure}</span> : null}
             </span>
