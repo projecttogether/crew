@@ -6,6 +6,8 @@ import {
   failureReason,
   ISSUE_ACTIONS,
   issueFooter,
+  MAX_DRAFT_BODY,
+  removeContacts,
   type DraftView,
 } from "./issue-drafts";
 
@@ -34,7 +36,35 @@ describe("cleanIssueText", () => {
   });
 });
 
+describe("removeContacts", () => {
+  it("removes email addresses and phone numbers, not dates, versions, numbers or links", () => {
+    expect(
+      removeContacts(
+        "Write to anna.berg+crew@example.org or call +49 30 1234567, 0171 1234567 or (030) 123 456 78.",
+      ),
+    ).toBe("Write to [removed] or call [removed], [removed] or [removed].");
+    const kept =
+      "Since 2026-12-08 (08.12.2026, 08/12/2026), version 1.10.0 and v0.12.1 break #1234 and PR 5678; " +
+      "1,000,000 rows at 10:00, ts 1700000000.000100, commit 0123456789abcdef, " +
+      `[file](${FILE}), https://github.com/example-org/app/issues/0123456789 and npm i react@18.3.1.`;
+    expect(removeContacts(kept)).toBe(kept);
+  });
+});
+
 describe("draftIssueBody", () => {
+  it("cuts the body to what Slack can show, and is empty without text", () => {
+    const body = draftIssueBody(
+      `## Problem\n${"A long line of text.\n".repeat(1000)}`,
+      [{ title: "src/export.ts", url: FILE }],
+      new Set(),
+    );
+    expect(body.length).toBeLessThanOrEqual(MAX_DRAFT_BODY);
+    expect(body).toMatch(/text\.\n…\n\n## Links\n- \[src\/export\.ts\]/);
+    expect(draftIssueBody("<@U0ANNA> https://evil.example.org", [{ title: "x", url: FILE }], new Set())).toBe(
+      "",
+    );
+  });
+
   it("adds the links of the cited refs", () => {
     expect(
       draftIssueBody(
@@ -113,11 +143,16 @@ describe("draftMessage", () => {
     expect(JSON.stringify(message.blocks)).toContain("Creating issues needs the GitHub connection");
   });
 
-  it("cuts a long body to fit Slack", () => {
-    const body = Array.from({ length: 200 }, (_, index) => `Line ${index} of the body text.`).join("\n");
-    const text = (draftMessage(draft({ body })).blocks[1] as { text: { text: string } }).text.text;
-    expect(text.length).toBeLessThan(3000);
-    expect(text).toMatch(/_The full text goes to GitHub._$/);
+  it("shows the whole body in sections that fit Slack, and cuts a long intro", () => {
+    const body = Array.from({ length: 400 }, (_, index) => `Line ${index} of the body text.`).join("\n");
+    const blocks = draftMessage(draft({ body, intro: "x".repeat(4000) })).blocks;
+    const texts = blocks.flatMap((block) =>
+      block.type === "section" ? [(block as { text: { text: string } }).text.text] : [],
+    );
+    expect(texts.every((text) => text.length <= 3000)).toBe(true);
+    expect(texts[0]).toMatch(/^x+…$/);
+    expect(texts.slice(2)).toHaveLength(4);
+    expect(texts.slice(2).join("\n")).toBe(body);
   });
 
   it("shows a failure with Try again, and the end states without buttons", () => {

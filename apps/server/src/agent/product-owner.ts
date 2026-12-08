@@ -18,7 +18,7 @@ import { describeCall, RefBook, repositoryTools } from "./repo-tools";
 import { runToolLoop } from "./tool-loop";
 import type { PipelineInput, PipelineResult } from "./pipeline";
 import { emptyResult, errorMessage, productOwnerAnswerSchema } from "./results";
-import { cleanIssueText, draftIssueBody } from "./issue-drafts";
+import { cleanIssueText, draftIssueBody, inRepository, removeContacts } from "./issue-drafts";
 import { linkableUrls } from "./reply";
 
 const SEARCH_FIRST =
@@ -100,29 +100,41 @@ export async function runProductOwner(input: PipelineInput): Promise<PipelineRes
     const answer = loop.value;
     const cited = () =>
       [...new Set(answer.citedRefs.map((ref) => ref.trim()))].filter((ref) => known.has(ref));
-    if (answer.status === "draft_issue" && answer.issue && !searched(loop.calls)) {
-      result.outcome = "no_answer";
-      result.reason = "Could not check the existing issues, so no issue was drafted";
-    } else if (answer.status === "draft_issue" && answer.issue) {
-      result.outcome = "drafted";
-      result.answer = answer.answer.trim() || null;
-      result.citedRefs = cited();
-      // The issue is public: links only to what the model read, no Slack mentions.
+    if (answer.status === "draft_issue" && answer.issue) {
+      const citedRefs = cited();
+      // The issue is public: links only into the repository and to what the
+      // model read, no Slack mentions, no contact details.
+      const own = (url: string | null) => url !== null && inRepository(url, snapshot.repository);
       const linkable = new Set(
-        linkableUrls(result.sources, input.agent.instructions, result.dataTexts ?? []),
+        linkableUrls(result.sources, input.agent.instructions, result.dataTexts ?? []).filter(own),
       );
-      const title = cleanIssueText(answer.issue.title, new Set()).replace(/\s+/g, " ").slice(0, 80);
-      result.issue = {
-        repository: snapshot.repository,
-        kind: answer.issue.kind,
-        title: title || "Untitled",
-        body: draftIssueBody(
-          answer.issue.body,
-          result.sources.filter((source) => result.citedRefs.includes(source.ref)),
-          linkable,
-        ),
-        canCreate: snapshot.access === "app",
-      };
+      const title = removeContacts(cleanIssueText(answer.issue.title, new Set()))
+        .replace(/\s+/g, " ")
+        .slice(0, 80)
+        .trim();
+      const body = draftIssueBody(
+        answer.issue.body,
+        result.sources.filter((source) => citedRefs.includes(source.ref) && own(source.url)),
+        linkable,
+      );
+      if (!searched(loop.calls)) {
+        result.outcome = "no_answer";
+        result.reason = "Could not check the existing issues, so no issue was drafted";
+      } else if (!title || !body) {
+        result.outcome = "no_answer";
+        result.reason = "The draft had no usable title or description";
+      } else {
+        result.outcome = "drafted";
+        result.answer = answer.answer.trim() || null;
+        result.citedRefs = citedRefs;
+        result.issue = {
+          repository: snapshot.repository,
+          kind: answer.issue.kind,
+          title,
+          body,
+          canCreate: snapshot.access === "app",
+        };
+      }
     } else if (answer.status === "answered" && answer.answer.trim() !== "") {
       result.outcome = "answered";
       result.answer = answer.answer;

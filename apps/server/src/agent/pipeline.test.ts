@@ -397,6 +397,53 @@ describe("runPipeline for a Product Owner", () => {
     expect(result.issue ?? null).toBeNull();
   });
 
+  it("keeps only links into its own repository in a draft, and no draft without a title", async () => {
+    fakeModels({});
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (request, init) =>
+      String(request).includes("/search/issues")
+        ? Response.json({ total_count: 0, items: [] })
+        : base(request, init),
+    );
+    const chart = `https://github.com/example-org/app/blob/${SHA}/src/chart.ts#L1-L1`;
+    const draft = (title: string) => ({
+      status: "draft_issue",
+      answer: "Here is a draft:",
+      citedRefs: ["F1", "F2"],
+      issue: {
+        kind: "feature",
+        title,
+        // The vision's link was read (a context file), but it leads out of the repository.
+        body: `See [the vision](https://docs.example.org/vision) and [the chart](${chart}).`,
+      },
+    });
+    toolTurns = [
+      [{ id: "1", name: "search_issues", input: { query: "pdf export" } }],
+      [{ id: "2", name: "read_file", input: { path: "src/chart.ts" } }],
+      [{ id: "3", name: FINAL_ANSWER, input: draft("Export as PDF") }],
+    ];
+    const result = await runPipeline(
+      input({ agent: owner(), question: "Create an issue for the PDF export", mentioned: true }),
+    );
+    expect(result.issue?.body).toBe(
+      `See the vision and [the chart](${chart}).\n\n## Links\n` +
+        `- [docs/VISION.md](https://github.com/example-org/app/blob/${SHA}/docs/VISION.md#L1-L1)\n` +
+        `- [src/chart.ts](${chart})`,
+    );
+
+    toolTurns = [
+      [{ id: "1", name: "search_issues", input: { query: "pdf export" } }],
+      [{ id: "2", name: FINAL_ANSWER, input: draft("<@U0ANNA> https://evil.example.org") }],
+    ];
+    const untitled = await runPipeline(
+      input({ agent: owner(), question: "Create an issue for the PDF export", mentioned: true }),
+    );
+    expect(untitled).toMatchObject({
+      outcome: "no_answer",
+      reason: "The draft had no usable title or description",
+    });
+  });
+
   it("answers with an existing issue instead of drafting a new one", async () => {
     fakeModels({});
     const base = fetchMock.getMockImplementation()!;

@@ -30,8 +30,45 @@ export const KIND_LABELS: Record<IssueKind, string> = {
   documentation: "Documentation change",
 };
 
-/** Characters of the body shown in Slack (a section takes 3000); the full body goes to GitHub. */
-const MAX_SLACK_BODY = 2800;
+/** Characters of a draft's body at most: Slack shows all of it, and GitHub gets the same text. */
+export const MAX_DRAFT_BODY = 12_000;
+/** Characters of a text in a Slack block. */
+const MAX_SLACK_TEXT = 3000;
+
+/**
+ * Email addresses and phone-number-like sequences (with a leading + or 0, 9
+ * to 15 digits; dates, versions and issue numbers do not match), and URLs,
+ * which are left as they are.
+ */
+const CONTACTS =
+  /(https?:\/\/[^\s<>()\]]+)|\b[\w.%+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}\b|(?<![\w+./#=-])(?:\+\d[\d ()./-]{6,}\d|\(?0\d[\d ()/-]{6,}\d)(?![\w/-])/gi;
+
+/** Replaces email addresses and phone numbers with "[removed]": a draft becomes a public issue. */
+export function removeContacts(text: string): string {
+  return text.replace(CONTACTS, (match, url?: string) => {
+    if (url) return match;
+    if (match.includes("@")) return "[removed]";
+    const digits = match.replace(/\D/g, "").length;
+    return digits >= (match.startsWith("+") ? 8 : 9) && digits <= 15 ? "[removed]" : match;
+  });
+}
+
+/** Whether a URL points into `repository` (`owner/name`) on GitHub: the only links a draft keeps. */
+export function inRepository(url: string, repository: string): boolean {
+  const parsed = URL.parse(url);
+  return (
+    parsed?.protocol === "https:" &&
+    parsed.host === "github.com" &&
+    parsed.pathname.toLowerCase().startsWith(`/${repository.toLowerCase()}/`)
+  );
+}
+
+/** A text cut at a line end to at most `max` characters, with "…" where it was cut. */
+function cutText(text: string, max: number): string {
+  if (text.length <= max) return text;
+  const end = text.lastIndexOf("\n", max - 2);
+  return `${text.slice(0, end > 0 ? end : max - 2).trimEnd()}\n…`;
+}
 
 /**
  * Text for a public issue from the model: Slack mentions and broadcasts
@@ -65,16 +102,23 @@ export function cleanIssueText(text: string, linkable: Set<string>): string {
     .trim();
 }
 
-/** A draft's body: the model's text, cleaned, and a list of links to the cited refs. */
+/**
+ * A draft's body: the model's text, cleaned, without contact details, and a
+ * list of links to the cited refs; at most MAX_DRAFT_BODY characters. Empty
+ * when the model's text has nothing left.
+ */
 export function draftIssueBody(
   body: string,
   cited: { title: string; url: string | null }[],
   linkable: Set<string>,
 ): string {
+  const text = removeContacts(cleanIssueText(body, linkable));
+  if (!text) return "";
   const links = cited
     .filter((source) => source.url && isSlackLink(source.url))
     .map((source) => `- [${source.title.replace(/[[\]]/g, "")}](${source.url})`);
-  return [cleanIssueText(body, linkable), links.length ? `## Links\n${links.join("\n")}` : null]
+  const list = links.length ? removeContacts(`## Links\n${links.join("\n")}`) : "";
+  return [cutText(text, Math.max(MAX_DRAFT_BODY - (list ? list.length + 2 : 0), 100)), list]
     .filter(Boolean)
     .join("\n\n");
 }
@@ -129,7 +173,11 @@ export type DraftView = {
   errorCode?: string | null;
 };
 
-const mrkdwn = (text: string) => ({ type: "mrkdwn" as const, text, verbatim: true });
+const mrkdwn = (text: string) => ({
+  type: "mrkdwn" as const,
+  text: text.length > MAX_SLACK_TEXT ? `${text.slice(0, MAX_SLACK_TEXT - 1)}…` : text,
+  verbatim: true,
+});
 const section = (text: string): SlackBlock => ({ type: "section", text: mrkdwn(text) });
 const user = (id: string | null | undefined) => (id && /^[UW][A-Z0-9]+$/.test(id) ? `<@${id}>` : "someone");
 type Button = {
@@ -147,15 +195,23 @@ const button = (text: string, actionId: string, value: string, primary = false):
   ...(primary ? { style: "primary" as const } : {}),
 });
 
-/** The body in Slack: headings bold, cut to fit a section (the full text goes to GitHub). */
-function slackBody(body: string): string {
+/**
+ * The whole body in Slack, headings bold, in parts that fit a section each
+ * (split at line ends where possible): people see what GitHub will get.
+ */
+function slackBody(body: string): string[] {
   const links = [...body.matchAll(/\]\((https?:\/\/[^\s)]+)\)/g)].map((match) => match[1]!);
-  let text = markdownToMrkdwn(body.replace(/^(\s*)- \[ \]/gm, "$1- ☐"), links);
-  if (text.length > MAX_SLACK_BODY) {
-    const cut = text.lastIndexOf("\n", MAX_SLACK_BODY);
-    text = `${text.slice(0, cut > 0 ? cut : MAX_SLACK_BODY)}\n…\n_The full text goes to GitHub._`;
+  let rest = markdownToMrkdwn(body.replace(/^(\s*)- \[ \]/gm, "$1- ☐"), links);
+  const parts: string[] = [];
+  while (rest.length > MAX_SLACK_TEXT) {
+    let end = rest.lastIndexOf("\n", MAX_SLACK_TEXT);
+    if (end <= 0) end = rest.lastIndexOf(" ", MAX_SLACK_TEXT);
+    if (end <= 0) end = MAX_SLACK_TEXT;
+    parts.push(rest.slice(0, end));
+    rest = rest.slice(end).replace(/^[\n ]/, "");
   }
-  return text;
+  parts.push(rest);
+  return parts.filter((part) => part.trim() !== "");
 }
 
 /** A draft as text (the test console and saved tests): the sentence, the kind and title, the body. */
@@ -163,7 +219,11 @@ export function draftText(
   intro: string | null,
   issue: Pick<IssueDraftResult, "kind" | "title" | "body">,
 ): string {
-  return [intro, `*${KIND_LABELS[issue.kind]}:* ${escapeMrkdwn(issue.title)}`, slackBody(issue.body)]
+  return [
+    intro,
+    `*${KIND_LABELS[issue.kind]}:* ${escapeMrkdwn(issue.title)}`,
+    slackBody(issue.body).join("\n"),
+  ]
     .filter(Boolean)
     .join("\n\n");
 }
@@ -193,7 +253,7 @@ export function draftMessage(view: DraftView): { text: string; blocks: SlackBloc
   }
   const blocks: SlackBlock[] = [];
   if (view.intro) blocks.push(section(view.intro));
-  blocks.push(section(`*${label}:* ${escapeMrkdwn(title)}`), section(slackBody(view.body)));
+  blocks.push(section(`*${label}:* ${escapeMrkdwn(title)}`), ...slackBody(view.body).map(section));
   const link = `<https://github.com/${view.repository}|${repository}>`;
   const actions: Button[] = [];
   if (view.status === "failed") {
