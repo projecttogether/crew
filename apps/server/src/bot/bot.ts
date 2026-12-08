@@ -281,7 +281,7 @@ export class Bot {
     try {
       if (await otherBotAlive(getDb(), this.instanceId)) return;
       this.resumed = true;
-      await failInterruptedDrafts(getDb(), port, this.takesOnFrom).catch((error: unknown) =>
+      await failInterruptedDrafts(getDb(), port).catch((error: unknown) =>
         logger.warn({ err: error }, "could not look for interrupted issue drafts"),
       );
       const interrupted = await findInterrupted(getDb(), this.takesOnFrom);
@@ -338,7 +338,8 @@ export class Bot {
    * Claims the quiet threads that are due for a check (`thread-watch.ts`), as
    * many as the queue has room for (BOT_CONCURRENCY), and queues their
    * checks with the answers. A check that starts while the bot stops gives
-   * its thread back; the next bot process picks it up.
+   * its thread back; the next bot process picks it up. Also gives up the
+   * issue drafts left in `creating` by a stopped process (`failInterruptedDrafts`).
    */
   private watchThreads() {
     const port = this.port;
@@ -350,6 +351,9 @@ export class Bot {
           .map((agent) => agent.id!),
       ),
     ];
+    void failInterruptedDrafts(getDb(), port).catch((error: unknown) =>
+      logger.warn({ err: error }, "could not look for interrupted issue drafts"),
+    );
     const free = config().BOT_CONCURRENCY - this.running - this.queue.length;
     if (agentIds.length === 0 || free <= 0) return;
     this.watching = true;

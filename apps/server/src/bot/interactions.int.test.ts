@@ -301,22 +301,45 @@ describe("handleInteraction", () => {
     expect(JSON.stringify(other.slack.updated.at(-1)!.blocks)).toContain("This draft expired");
   });
 
-  it("marks drafts a stopped process left in creating as failed, without creating them", async () => {
-    const stale = await insertDraft({ status: "creating" });
-    await getDb()
-      .update(issueDrafts)
-      .set({ updatedAt: sql`now() - interval '5 minutes'` })
-      .where(eq(issueDrafts.id, stale.id));
+  it("marks drafts creating for over five minutes as failed, without creating them", async () => {
+    const stale = await insertDraft({ status: "creating", updatedAt: new Date(Date.now() - 6 * 60_000) });
+    // A click another bot process may still be completing stays.
+    const recent = await insertDraft({ status: "creating", updatedAt: new Date(Date.now() - 60_000) });
     const { slack } = deps();
-    expect(await failInterruptedDrafts(getDb(), slack.port, new Date(Date.now() - 60_000))).toBe(1);
+    expect(await failInterruptedDrafts(getDb(), slack.port)).toBe(1);
     expect(await draftRow(stale.id)).toMatchObject({ status: "failed", errorCode: "interrupted" });
+    expect((await draftRow(recent.id)).status).toBe("creating");
     const text = JSON.stringify(slack.updated.at(-1)!.blocks);
     expect(text).toContain("before you try again");
     expect(text).toContain(ISSUE_ACTIONS.retry);
-    // A draft this process is creating right now stays.
-    const current = await insertDraft({ status: "creating" });
-    expect(await failInterruptedDrafts(getDb(), slack.port, new Date(Date.now() - 60_000))).toBe(0);
-    expect((await draftRow(current.id)).status).toBe("creating");
+  });
+
+  it("stores no outcome for an attempt that was given up meanwhile", async () => {
+    const draft = await insertDraft();
+    const { slack, createIssue, deps: d } = deps();
+    const giveUp = () =>
+      getDb()
+        .update(issueDrafts)
+        .set({ status: "failed", errorCode: "interrupted", updatedAt: sql`now()` })
+        .where(eq(issueDrafts.id, draft.id));
+    createIssue.mockImplementationOnce(async () => {
+      await giveUp();
+      return { number: 7, url: "https://github.com/example-org/app/issues/7" };
+    });
+    await handleInteraction(d, click(draft.id));
+    expect(await draftRow(draft.id)).toMatchObject({ status: "failed", errorCode: "interrupted" });
+    expect(slack.updated).toHaveLength(1); // only "Creating…"
+
+    // Neither does a failure: a newer attempt (Try again) keeps its state.
+    createIssue.mockImplementationOnce(async () => {
+      await getDb()
+        .update(issueDrafts)
+        .set({ status: "creating", updatedAt: sql`now() + interval '1 second'` })
+        .where(eq(issueDrafts.id, draft.id));
+      throw new GithubError("timeout", "GitHub did not answer in time");
+    });
+    await handleInteraction(d, click(draft.id, ISSUE_ACTIONS.retry));
+    expect(await draftRow(draft.id)).toMatchObject({ status: "creating", errorCode: null });
   });
 });
 

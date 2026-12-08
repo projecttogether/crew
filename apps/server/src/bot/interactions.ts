@@ -1,4 +1,4 @@
-import { and, eq, inArray, lt, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import type { Db } from "../db/client";
 import { issueDrafts } from "../db/schema";
 import { getGithubCredentials } from "../core/settings";
@@ -30,6 +30,12 @@ export type InteractionDeps = {
 };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * A draft `creating` for longer than this was interrupted (its process
+ * stopped): creating takes far less, every GitHub call is time-limited.
+ */
+export const STALE_CREATING_MS = 5 * 60_000;
 
 type DraftRow = typeof issueDrafts.$inferSelect;
 
@@ -69,8 +75,9 @@ async function showDraft(slack: SlackPort, draft: DraftRow, changes: Partial<Dra
  * A click on a draft's button: Create (or Try again) creates the issue once,
  * Cancel cancels it. The draft must belong to the channel and message the
  * click came from. Each step is a conditional update of the draft's status,
- * so a second click or a second bot process does nothing. Writes to GitHub
- * only here, after a person's click.
+ * so a second click or a second bot process does nothing, and the outcome of
+ * an attempt is stored only while the draft is still in that attempt. Writes
+ * to GitHub only here, after a person's click.
  */
 export async function handleInteraction(deps: InteractionDeps, payload: BlockActions): Promise<void> {
   if (payload.type !== "block_actions") return;
@@ -107,11 +114,23 @@ export async function handleInteraction(deps: InteractionDeps, payload: BlockAct
   }
   const [claimed] = await deps.db
     .update(issueDrafts)
-    .set({ status: "creating", actedBy: userId, errorCode: null, updatedAt: sql`now()` })
+    .set({
+      status: "creating",
+      actedBy: userId,
+      errorCode: null,
+      // In milliseconds: the attempt's mark (`attempt` below) compares exactly.
+      updatedAt: sql`date_trunc('milliseconds', now())`,
+    })
     .where(and(eq(issueDrafts.id, draft.id), eq(issueDrafts.status, from)))
     .returning();
   if (!claimed) return;
   await showDraft(deps.slack, claimed);
+  // The draft while it is still in this attempt (not given up meanwhile by failInterruptedDrafts).
+  const attempt = and(
+    eq(issueDrafts.id, draft.id),
+    eq(issueDrafts.status, "creating"),
+    eq(issueDrafts.updatedAt, claimed.updatedAt),
+  );
 
   const current = deps.config();
   const threadLink = permalink(current.slack?.teamUrl ?? null, draft.channelId, draft.threadTs, null);
@@ -131,33 +150,42 @@ export async function handleInteraction(deps: InteractionDeps, payload: BlockAct
         ...doneTexts,
         updatedAt: sql`now()`,
       })
-      .where(eq(issueDrafts.id, draft.id))
+      .where(attempt)
       .returning();
-    logger.info({ channelId: draft.channelId }, "created an issue from a draft");
-    if (created) await showDraft(deps.slack, created, { title: draft.title });
+    if (created) {
+      logger.info({ channelId: draft.channelId }, "created an issue from a draft");
+      await showDraft(deps.slack, created, { title: draft.title });
+    } else {
+      logger.warn({ channelId: draft.channelId }, "created an issue for a draft that was given up meanwhile");
+    }
   } catch (error) {
     const code = error instanceof GithubError ? error.code : "unknown";
     logger.warn({ code, channelId: draft.channelId }, "could not create an issue");
     const [failed] = await deps.db
       .update(issueDrafts)
       .set({ status: "failed", errorCode: code, updatedAt: sql`now()` })
-      .where(eq(issueDrafts.id, draft.id))
+      .where(attempt)
       .returning();
     if (failed) await showDraft(deps.slack, failed);
   }
 }
 
 /**
- * Drafts a stopped bot process left in `creating` (changed before
- * `startedAt`): they become `failed`, with the hint to check the
- * repository's issues before trying again. Never created again by itself:
- * the issue may exist.
+ * Drafts a stopped bot process left in `creating` (for longer than
+ * STALE_CREATING_MS, so never a click another process is still completing):
+ * they become `failed`, with the hint to check the repository's issues
+ * before trying again. Never created again by itself: the issue may exist.
  */
-export async function failInterruptedDrafts(db: Db, slack: SlackPort, startedAt: Date): Promise<number> {
+export async function failInterruptedDrafts(db: Db, slack: SlackPort): Promise<number> {
   const failed = await db
     .update(issueDrafts)
     .set({ status: "failed", errorCode: "interrupted", updatedAt: sql`now()` })
-    .where(and(eq(issueDrafts.status, "creating"), lt(issueDrafts.updatedAt, startedAt)))
+    .where(
+      and(
+        eq(issueDrafts.status, "creating"),
+        sql`${issueDrafts.updatedAt} < now() - (${STALE_CREATING_MS} * interval '1 millisecond')`,
+      ),
+    )
     .returning();
   for (const draft of failed) await showDraft(slack, draft);
   return failed.length;
