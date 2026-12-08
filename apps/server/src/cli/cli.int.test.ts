@@ -856,6 +856,11 @@ describe("cli tests run", () => {
     expect((await cli(["tests", "import", "--agent", agent.id], stdin)).stdout).toBe(
       "Saved 0 tests; 2 were saved already.\n",
     );
+    // The older lines, without phrases and evidence, keep the saved ones.
+    const bareLines = bare.map((test) => JSON.stringify(test)).join("\n");
+    expect((await cli(["tests", "import", "--agent", agent.id], bareLines)).stdout).toBe(
+      "Saved 0 tests; 2 were saved already.\n",
+    );
     const saved = await getDb().select().from(agentTests).orderBy(agentTests.createdAt);
     expect(saved.map((test) => [test.mustSay, test.evidence, test.lastPassed])).toEqual([
       [["floor 2"], "Floor 2", null],

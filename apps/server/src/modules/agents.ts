@@ -360,12 +360,15 @@ function shownPages(
 }
 
 /**
- * Text as a check compares it: a Slack link as its label and URL, without
- * formatting marks and Slack's escapes, lower case, single spaces.
+ * Text as a check compares it: a link as its visible text (Slack's or
+ * Markdown's), without formatting marks and Slack's escapes, lower case,
+ * single spaces.
  */
 export function comparable(text: string): string {
   return text
-    .replace(/<([^|>\s]+)\|([^>]*)>/g, "$2 $1")
+    .replace(/<([^|>\s]+)\|([^>]*)>/g, "$2")
+    .replace(/<([^|>\s]+)>/g, "$1")
+    .replace(/\[([^\]]*)\]\([^)\s]*\)/g, "$1")
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")
     .replace(/&amp;/g, "&")
@@ -384,7 +387,7 @@ export function unsaid(mustSay: string[], text: string | null): string[] {
 /** Whether a run meets the test's expectation, and why not. */
 export function judge(
   test: { expectation: string; expectedUrl: string | null; mustSay?: string[] },
-  result: Pick<PipelineResult, "outcome" | "reason" | "error" | "sources" | "citedRefs"> & {
+  result: Pick<PipelineResult, "outcome" | "reason" | "error" | "sources" | "citedRefs" | "answer"> & {
     /** What the agent would post, or null. */
     slackText: string | null;
   },
@@ -421,9 +424,10 @@ export function judge(
     return { passed: false, failure: "The agent took the message for a headline and waits for the request" };
   if (result.outcome === "no_answer") return { passed: false, failure: "The agent found no answer" };
   // The expected page or the phrases: either shows the answer has the facts.
+  // Phrases count in the answer itself, not in the cited sources' titles below it.
   const mustSay = test.mustSay ?? [];
   const cited = test.expectedUrl ? shownPages(result, result.slackText).has(pageOf(test.expectedUrl)) : false;
-  const missing = unsaid(mustSay, result.slackText);
+  const missing = unsaid(mustSay, result.answer);
   if (cited || (mustSay.length > 0 && missing.length === 0)) return { passed: true, failure: null };
   const notSaid = missing.map((phrase) => `"${phrase}"`).join(", ");
   if (test.expectedUrl && mustSay.length > 0) {

@@ -291,7 +291,8 @@ search or the instructions.
 `cli tests import --agent <id>` saves the tests on stdin, in the same format,
 as the agent's saved tests; a test with the same question and headline as a
 saved one is skipped, or, when only its `mustSay` or `evidence` differ, gets
-those (and loses its last result). Saved, a set such as one a model wrote
+those (and loses its last result); a line without them keeps the saved ones,
+`[]` and `null` clear them. Saved, a set such as one a model wrote
 from the knowledge pages runs with **Run all** and the schedule, and its runs
 are kept to compare.
 
@@ -303,7 +304,7 @@ are kept to compare.
 
 `expectation` is `answer`, `silent`, `headline` or `handoff`, as on the page.
 Optional: `expectedUrl` (the answer must cite that page), `mustSay` (phrases
-the answer must contain, case and Slack formatting aside; with both, citing
+the answer must contain, case, formatting and link addresses aside; with both, citing
 the page or saying every phrase passes), `evidence` (a sentence of the page
 that answers the question: counted, not judged, see below), `headline` (the
 question is the poster's reply under that topic-only message) and

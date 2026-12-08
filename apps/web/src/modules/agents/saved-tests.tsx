@@ -53,7 +53,7 @@ import { useLocale, useT } from "@/i18n";
 import { common } from "@/i18n/common";
 import { errorMessage } from "@/lib/api";
 import { useFormatter } from "@/lib/format";
-import { applyServerErrors, useSchemaResolver } from "@/lib/validation";
+import { applyServerErrors, firstMessage, useSchemaResolver } from "@/lib/validation";
 import {
   agentKeys,
   useAgentTests,
@@ -139,7 +139,7 @@ export function TestDialog(props: {
 
   return (
     <Dialog open onOpenChange={(open) => !open && props.onClose()}>
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg">
         <form className="grid gap-5" onSubmit={(event) => void submit(event)} noValidate>
           <DialogHeader>
             <DialogTitle>{props.test ? t("editTest") : t("newTest")}</DialogTitle>
@@ -244,7 +244,8 @@ export function TestDialog(props: {
                 {...form.register("mustSay")}
               />
               <FieldDescription id={`${id}-must-say-hint`}>{t("mustSayHint")}</FieldDescription>
-              <FieldError errors={[errors.mustSay]} />
+              {/* A phrase's error is under its index. */}
+              <FieldError errors={[{ message: firstMessage(errors.mustSay) }]} />
             </Field>
           ) : null}
           {expectation === "answer" ? (

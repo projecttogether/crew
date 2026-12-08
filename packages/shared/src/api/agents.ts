@@ -352,7 +352,8 @@ export const testCaseSchema = z.object({
   question: z.string().trim().min(1).max(4000),
   expectation: testExpectationSchema,
   expectedUrl: z.url().max(1000).nullish(),
-  mustSay: mustSaySchema.default([]),
+  /** Left out, `cli tests import` keeps a saved test's phrases and evidence; [] and null clear them. */
+  mustSay: mustSaySchema.optional(),
   evidence: evidenceSchema.min(1).nullish(),
   /** A topic-only message by the same person: the question is their reply under it. */
   headline: z.string().trim().min(1).max(4000).nullish(),

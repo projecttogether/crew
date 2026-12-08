@@ -35,8 +35,11 @@ Commands:
                                               "Run all" does: saves the results and the run
   cli tests run --agent <id> --stdin [--json] run tests from stdin, one JSON object per
                                               line, without saving them
+                       [--repeat <1-5>]       either one several times, to tell a change
+                                              from the model's variance
   cli tests import --agent <id>               save the tests on stdin as saved tests
-                                              (skips those the agent has)
+                                              (skips those the agent has, or updates
+                                              their mustSay and evidence)
   cli tests history --agent <id> [--json]     the agent's test runs, newest first
   cli tests schedule --agent <id> [--set off|weekly|monthly]
                                               how often the bot runs the saved tests

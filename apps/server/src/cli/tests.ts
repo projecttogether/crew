@@ -133,8 +133,13 @@ function summary(rows: TestRow[]): string {
  */
 function repeatSummary(rounds: TestRow[][]): string {
   const lines: string[] = [];
-  const [first] = rounds;
-  const byTest = (first ?? []).map((_, index) => rounds.map((round) => round[index]!));
+  // Each test's rows: by its ID or line, as a cut-short round has fewer.
+  const runsOf = new Map<string, TestRow[]>();
+  for (const row of rounds.flat()) {
+    const key = row.id ?? `line ${row.line}`;
+    runsOf.set(key, [...(runsOf.get(key) ?? []), row]);
+  }
+  const byTest = [...runsOf.values()];
   const failed = byTest.filter((runs) => runs.every((row) => !row.passed));
   const unstable = byTest.filter((runs) => runs.some((row) => row.passed) && runs.some((row) => !row.passed));
   for (const runs of failed) {
@@ -151,7 +156,7 @@ function repeatSummary(rounds: TestRow[][]): string {
   }
   if (lines.length > 0) lines.push("");
   const passedPerRound = rounds.map((round) => round.filter((row) => row.passed).length);
-  const tests = first?.length ?? 0;
+  const tests = byTest.length;
   const mean = passedPerRound.reduce((sum, passed) => sum + passed, 0) / rounds.length;
   lines.push(
     `${rounds.length} rounds of ${tests} tests: ${passedPerRound.join(", ")} passed (mean ${mean.toFixed(1)}, ${percent(mean, tests)})`,
@@ -312,7 +317,7 @@ const columnsOf = (test: TestCase) =>
     question: test.question,
     expectation: test.expectation,
     expectedUrl: test.expectedUrl ?? null,
-    mustSay: test.mustSay,
+    mustSay: test.mustSay ?? [],
     evidence: test.evidence ?? null,
     headline: test.headline ?? null,
     mentioned: test.mentioned,
@@ -354,8 +359,14 @@ async function importTests(args: string[], io: CliIo): Promise<number> {
       fresh.push(test);
       continue;
     }
-    // Phrases and evidence only for "answer", as the saved test keeps them.
-    const columns = columnsOf({ ...test, expectation: existing.expectation as TestCase["expectation"] });
+    // Phrases and evidence only for "answer", as the saved test keeps them;
+    // a line without them keeps the saved ones.
+    const columns = columnsOf({
+      ...test,
+      expectation: existing.expectation as TestCase["expectation"],
+      mustSay: test.mustSay ?? existing.mustSay,
+      evidence: test.evidence === undefined ? existing.evidence : test.evidence,
+    });
     if (
       JSON.stringify([columns.mustSay, columns.evidence]) !==
       JSON.stringify([existing.mustSay, existing.evidence])

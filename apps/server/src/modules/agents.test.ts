@@ -8,6 +8,7 @@ const run = (outcome: PipelineResult["outcome"], slackText: string | null) => ({
   error: null,
   sources: [],
   citedRefs: [],
+  answer: slackText,
   slackText,
 });
 
@@ -93,6 +94,16 @@ describe("judge", () => {
       passed: false,
       failure: 'The answer did not say "zoom2@example.org", "Passkey"',
     });
+    // The cited sources' titles under the answer don't count as said.
+    expect(
+      judge(answer, {
+        ...run(
+          "answered",
+          "Sign in as zoom2@example.org.\n\n:page_facing_up: <https://it.example.org/p|Passkey>",
+        ),
+        answer: "Sign in as zoom2@example.org.",
+      }),
+    ).toMatchObject({ passed: false });
     // Without phrases, the page alone decides, as before.
     expect(judge({ ...answer, mustSay: [] }, said)).toEqual({
       passed: false,
@@ -104,7 +115,10 @@ describe("judge", () => {
 describe("comparable", () => {
   it("compares a Slack text by its words: link labels and URLs, no marks or escapes", () => {
     expect(comparable("Open <https://it.example.org/vpn|the *VPN* page> &amp; sign in\n  with `SSO`")).toBe(
-      "open the vpn page https://it.example.org/vpn & sign in with sso",
+      "open the vpn page & sign in with sso",
     );
+    expect(
+      comparable("Open [the **VPN** page](https://it.example.org/vpn) or <https://it.example.org>"),
+    ).toBe("open the vpn page or https://it.example.org");
   });
 });
