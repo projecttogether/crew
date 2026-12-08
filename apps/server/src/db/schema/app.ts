@@ -73,6 +73,8 @@ export const agents = pgTable("agents", {
   githubRepository: text("github_repository"),
   /** Product Owner: files and folders of the repository that go into every prompt. */
   contextFiles: text("context_files").array().notNull().default(DEFAULT_CONTEXT_FILES),
+  /** Product Owner: read threads that went quiet and post a note when it adds something. */
+  watchThreads: boolean("watch_threads").notNull().default(true),
   version: integer("version").notNull().default(1),
   ...timestamps,
 });
@@ -233,6 +235,77 @@ export const exchanges = pgTable(
     index("idx_exchanges_agent").on(table.agentId, table.createdAt),
     index("idx_exchanges_thread").on(table.channelId, table.threadTs),
     index("idx_exchanges_answer").on(table.channelId, table.answerTs),
+  ],
+);
+
+/**
+ * A thread in a Product Owner's channel that people wrote in: ids and times,
+ * no texts. The bot checks it once it has been quiet for a while
+ * (`bot/thread-watch.ts`).
+ */
+export const threadWatches = pgTable(
+  "thread_watches",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    agentId: uuid("agent_id")
+      .notNull()
+      .references(() => agents.id, { onDelete: "cascade" }),
+    channelId: text("channel_id").notNull(),
+    /** The thread's first message; a top-level message without replies is a thread of its own. */
+    threadTs: text("thread_ts").notNull(),
+    /** The newest message by a person. */
+    lastMessageTs: text("last_message_ts").notNull(),
+    /** When that message was posted. */
+    lastActivityAt: timestamp("last_activity_at", { withTimezone: true }).notNull(),
+    /** The newest message the agent already checked the thread at. */
+    checkedTs: text("checked_ts"),
+    /** When the agent posted its note in the thread (at most one). */
+    notedAt: timestamp("noted_at", { withTimezone: true }),
+    /** When a bot process took the check on; older than 15 minutes counts as abandoned. */
+    claimedAt: timestamp("claimed_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (table) => [
+    uniqueIndex("uq_thread_watches_thread").on(table.agentId, table.channelId, table.threadTs),
+    index("idx_thread_watches_activity").on(table.lastActivityAt),
+  ],
+);
+
+/**
+ * A GitHub issue a Product Owner drafted on request, posted in Slack with a
+ * "Create issue" button. Title and body are removed after the retention period.
+ */
+export const issueDrafts = pgTable(
+  "issue_drafts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    agentId: uuid("agent_id").references(() => agents.id, { onDelete: "set null" }),
+    channelId: text("channel_id").notNull(),
+    threadTs: text("thread_ts").notNull(),
+    /** The bot's message with the draft and its buttons; null until it is posted. */
+    messageTs: text("message_ts"),
+    /** Where the issue goes, `owner/name`. */
+    repository: text("repository").notNull(),
+    /** The Slack user who asked for the draft. */
+    requestedBy: text("requested_by"),
+    /** IssueKind */
+    kind: text("kind").notNull(),
+    title: text("title"),
+    body: text("body"),
+    /** IssueDraftStatus */
+    status: text("status").notNull().default("open"),
+    issueNumber: integer("issue_number"),
+    issueUrl: text("issue_url"),
+    /** The Slack user who created or cancelled it. */
+    actedBy: text("acted_by"),
+    /** Why creating it failed (GithubError code). */
+    errorCode: text("error_code"),
+    textRemovedAt: timestamp("text_removed_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (table) => [
+    index("idx_issue_drafts_created").on(table.createdAt),
+    index("idx_issue_drafts_status").on(table.status),
   ],
 );
 
