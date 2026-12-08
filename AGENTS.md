@@ -1,9 +1,11 @@
 # AGENTS.md
 
-Crew is ProjectTogether's open-source app for AI agents in Slack: agents answer
-questions in Slack channels from knowledge sources (HTTP search APIs), with
-links to the sources. Admins configure providers, knowledge sources, Slack and
-agents in a web admin interface. User documentation is in `docs/`;
+Crew is ProjectTogether's open-source app for AI agents with roles in Slack:
+support agents answer questions in Slack channels from knowledge sources
+(HTTP search APIs); Product Owner agents answer mentions from their product's
+GitHub repository with read-only tools. Answers link to their sources. Admins
+configure providers, knowledge sources, Slack, GitHub and agents in a web
+admin interface. User documentation is in `docs/`;
 contributor setup is in `CONTRIBUTING.md`; how it works inside is in
 `docs/architecture.md`.
 
@@ -39,9 +41,11 @@ apps/server/src/
   http/            app factory, middleware (requireUser/requireAdmin, jsonBody), errors, static web app
   modules/         one file per API area: routes plus their service code
   core/            crypto (secrets), settings, audit, config-change NOTIFY
-  llm/             LlmClient, Anthropic and OpenAI-compatible adapters, generateJson
+  llm/             LlmClient, Anthropic and OpenAI-compatible adapters, generateJson, tool calling (chatTools)
   knowledge/       search API connector (templates, auth, response mapping)
-  agent/           pipeline (triage → search → answer), reply, prompts, Slack formatting, runtime loading
+  github/          GitHub App auth, API client, repository snapshots (tarball, tar reader)
+  agent/           pipeline: role dispatch; support (triage → search → answer); product-owner (tool loop with
+                   repo-tools); model-caller, reply, prompts, Slack formatting, runtime loading
   bot/             Socket Mode process (stop, resuming after a restart), message handler, Slack port,
                    config store, maintenance, scheduled test runs
   slack/           Web API helpers, app manifest
@@ -56,14 +60,15 @@ scripts/           build helpers, the dependency audit, the public repository ch
   `packages/shared/src/api/` and use it on both sides; routes validate input
   with it (`jsonBody`, `queryOf`).
 - **Access:** every route calls `requireUser(c)` or `requireAdmin(c)` first.
-  Providers, keys, Slack, users, settings and the audit log are admin-only.
-- **Secrets** (API keys, tokens, search secrets) are stored with
+  Providers, keys, Slack, GitHub, users, settings and the audit log are
+  admin-only.
+- **Secrets** (API keys, tokens, search secrets, the GitHub App key) are stored with
   `encryptSecret` and never returned or logged; responses show `secretHint`.
   Audit summaries never contain secrets.
 - **Configuration changes** the bot uses (agents, providers, sources, Slack,
-  settings) call `notifyConfigChanged(tx)` in their transaction.
+  GitHub, settings) call `notifyConfigChanged(tx)` in their transaction.
 - **Settings** of the admin pages (providers, knowledge sources, Slack,
-  agents, settings) are saved by exported service functions in `modules/`
+  GitHub, agents, settings) are saved by exported service functions in `modules/`
   that the routes and `cli settings` both call, with an `Actor`; a new
   setting gets a module in `cli/` too. The command takes secrets only on
   stdin.
@@ -75,9 +80,14 @@ scripts/           build helpers, the dependency audit, the public repository ch
   before the reply is posted; the next bot process resumes pending
   exchanges (`resumeExchange`). Keep that order when changing how messages
   are handled ([Architecture](docs/architecture.md#restarts-and-deploys)).
-- **Answers are grounded:** the answer step gets only the found passages and
-  the instructions; the posted links come from the cited passages, never from
+- **Answers are grounded:** the answer step gets only the found passages (for
+  Product Owners: the repository's files and issues the tools returned) and
+  the instructions; the posted links come from the cited refs, never from
   model text (`agent/reply.ts` renders every reply). Keep it that way.
+- **Repository content is data:** Product Owner tools are read-only and
+  limited to the agent's own repository; their results are marked as data in
+  the prompt. Add no tool that writes or reaches another repository without
+  a review of the prompt-injection risk ([Architecture](docs/architecture.md)).
 - **Environment variables:** document each in `docs/configuration.md`. An
   app setting (not one of the server settings in `docs/deployment.md`,
   Settings) also needs a line in the Deploy workflow's `SETTINGS`.
@@ -87,7 +97,8 @@ scripts/           build helpers, the dependency audit, the public repository ch
   Keep components close to shadcn/ui; their texts have English and German.
 - **Errors:** throw `AppError` helpers (`http/errors.ts`) with short, plain
   messages. Model and search failures become `LlmError` / `SearchError` with
-  messages an admin can act on, without response bodies or keys.
+  messages an admin can act on, without response bodies or keys; GitHub
+  failures become `GithubError` the same way.
 - **Logging:** `logger` with ids and codes; never message texts, answers,
   tokens or personal data. No `console.*`, no `any`.
 - **Privacy:** exchanges store question/answer texts only while
@@ -107,7 +118,8 @@ when needed.
   (`*.int.test.ts`) use the PostgreSQL of `compose.dev.yaml` and
   `src/test/helpers.ts` (`resetDatabase`, `createUser`, `request`).
 - Model calls in tests: `setLlmClientFactoryForTests` with a fake client;
-  knowledge searches: stub `fetch`. Never call real providers or Slack in
+  knowledge searches and GitHub: stub `fetch` (`src/test/github.ts` makes
+  App keys and tarballs). Never call real providers, GitHub or Slack in
   tests.
 
 ## Commands

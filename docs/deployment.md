@@ -22,7 +22,8 @@ on the server with `cli settings`.
 - **An OpenID Connect provider** for sign-in: Keycloak, Microsoft Entra ID,
   Google, or "Sign in with Slack".
 - Outgoing HTTPS to Slack, to the model providers and to the knowledge
-  sources.
+  sources; for Product Owner agents also to GitHub (`api.github.com` and
+  `codeload.github.com`, where repository downloads come from).
 
 ## What runs
 
@@ -114,7 +115,7 @@ run the commands as root (`sudo -i`).
 ## Settings from the command line
 
 What admins set in the admin interface (providers, knowledge sources,
-Slack, agents and the Settings page) can also be set on the server, without
+Slack, GitHub, agents and the Settings page) can also be set on the server, without
 a browser, with `cli settings`. It runs the same code as the pages: the same
 checks, the same encryption, the same reload of the bot, and an entry in the
 audit log with the actor `operator` and the command. In `/srv/crew`:
@@ -136,19 +137,20 @@ In a running container, the command is just `cli …`
 | `cli settings test providers --id <id> --model <model>`        | The provider's **Test**: a short call to the model                                             |
 | `cli settings test knowledge-sources --id <id> --query <text>` | The source's **Test**: a search                                                                |
 | `cli settings test slack`                                      | **Check connection**                                                                           |
+| `cli settings test github`                                     | The GitHub page's **Check**: the App and the repositories it can read                          |
 | `cli settings show providers --id <id> --models`               | The models the provider lists                                                                  |
 | `cli settings show slack --channels`                           | The channels the bot can see, with their IDs                                                   |
 | `cli settings show slack --manifest [--name <app name>]`       | The manifest for a new Slack app                                                               |
 | `cli help`                                                     | The commands and the setting names                                                             |
 
 The settings: `providers`, `knowledge-sources` and `agents` are lists;
-`slack` and `app` (the **Settings** page) exist once.
+`slack`, `github` and `app` (the **Settings** page) exist once.
 
 - Secrets go only in the body on stdin, never in an argument (arguments show
   in `ps` and the shell history). Nothing prints a saved key or token.
 - `apply` without `--id` adds an entry: it prints `Created. ID: …` on stderr
   and the new entry as JSON on stdout.
-- For `providers`, `knowledge-sources` and `slack`, fields left out of the
+- For `providers`, `knowledge-sources`, `slack` and `github`, fields left out of the
   body stay as they are, as on the page; a key or token in the body
   replaces the saved one. `agents` and `app` take the whole body, as the page
   sends it: start from what `show` prints. An agent's body also needs the
@@ -214,9 +216,20 @@ optional alert channel, an ID from `cli settings show slack --channels`
 { "botToken": "<bot token>", "appToken": "<app-level token>", "alertChannelId": "C0123456789" }
 ```
 
+`github`: the GitHub App's ID and its private key, the whole `.pem` file
+([Admin guide](admin-guide.md#4-connect-github-for-product-owners)). `jq`
+puts the file into the body without it appearing in an argument:
+
+```sh
+jq -Rs '{appId: "123456", privateKey: .}' app.private-key.pem \
+  | docker compose run --rm -T migrate cli settings apply github
+```
+
 `agents`, a new agent: the provider's and the sources' IDs from
 `cli settings list`, and Slack channel IDs. With `"enabled": true`, it
-needs a provider, a model and a channel.
+needs a provider, a model and a channel. `role` is `support` (the default)
+or `product_owner`; a Product Owner needs `githubRepository` (`owner/name`)
+and reads `contextFiles` (default `["docs/VISION.md", "CONTEXT.md"]`).
 
 ```json
 {
@@ -237,7 +250,10 @@ needs a provider, a model and a channel.
   "iconUrl": null,
   "readImages": true,
   "channels": ["C0123456789"],
-  "knowledgeSourceIds": ["<knowledge source ID>"]
+  "knowledgeSourceIds": ["<knowledge source ID>"],
+  "role": "support",
+  "githubRepository": null,
+  "contextFiles": []
 }
 ```
 
@@ -262,7 +278,7 @@ docker compose run --rm -T migrate cli settings show agents --id <id> \
 }
 ```
 
-Then test it: `cli settings test slack`,
+Then test it: `cli settings test slack`, `cli settings test github`,
 `cli settings test providers --id <id> --model claude-sonnet-5-5`, or
 `cli settings test knowledge-sources --id <id> --query "reset my password"`.
 The test console stays in the admin interface; agent tests also run from the
