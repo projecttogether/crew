@@ -155,6 +155,7 @@ export function TestDialog(props: {
               rows={3}
               maxLength={4000}
               aria-invalid={errors.question ? true : undefined}
+              data-sensitive
               {...form.register("question")}
             />
             <FieldError errors={[errors.question]} />
@@ -170,6 +171,7 @@ export function TestDialog(props: {
               maxLength={4000}
               aria-invalid={errors.headline ? true : undefined}
               aria-describedby={`${id}-headline-hint`}
+              data-sensitive
               {...form.register("headline")}
             />
             <FieldDescription id={`${id}-headline-hint`}>{t("testHeadlineHint")}</FieldDescription>
@@ -228,6 +230,7 @@ export function TestDialog(props: {
                 placeholder="https://wiki.example.org/page"
                 aria-invalid={errors.expectedUrl ? true : undefined}
                 aria-describedby={`${id}-url-hint`}
+                data-sensitive
                 {...form.register("expectedUrl")}
               />
               <FieldDescription id={`${id}-url-hint`}>{t("expectedUrlHint")}</FieldDescription>
@@ -244,6 +247,7 @@ export function TestDialog(props: {
                 rows={2}
                 aria-invalid={errors.mustSay ? true : undefined}
                 aria-describedby={`${id}-must-say-hint`}
+                data-sensitive
                 {...form.register("mustSay")}
               />
               <FieldDescription id={`${id}-must-say-hint`}>{t("mustSayHint")}</FieldDescription>
@@ -262,6 +266,7 @@ export function TestDialog(props: {
                 maxLength={2000}
                 aria-invalid={errors.evidence ? true : undefined}
                 aria-describedby={`${id}-evidence-hint`}
+                data-sensitive
                 {...form.register("evidence")}
               />
               <FieldDescription id={`${id}-evidence-hint`}>{t("evidenceHint")}</FieldDescription>
