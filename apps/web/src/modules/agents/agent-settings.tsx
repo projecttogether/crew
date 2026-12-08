@@ -498,9 +498,24 @@ export function AgentSettings(props: { form: AgentForm; agent: Agent | null; del
 
       <Section title={t("sectionReplies")}>
         {productOwner ? (
-          <Alert>
-            <AlertDescription>{t("mentionsOnly")}</AlertDescription>
-          </Alert>
+          <>
+            <Alert>
+              <AlertDescription>{t("mentionsOnly")}</AlertDescription>
+            </Alert>
+            <Controller
+              control={form.control}
+              name="watchThreads"
+              render={({ field }) => (
+                <Field orientation="horizontal">
+                  <Switch id={`${id}-watch`} checked={field.value} onCheckedChange={field.onChange} />
+                  <FieldContent>
+                    <FieldLabel htmlFor={`${id}-watch`}>{t("watchThreads")}</FieldLabel>
+                    <FieldDescription>{t("watchThreadsHint")}</FieldDescription>
+                  </FieldContent>
+                </Field>
+              )}
+            />
+          </>
         ) : (
           <>
             <Controller
@@ -546,7 +561,7 @@ export function AgentSettings(props: { form: AgentForm; agent: Agent | null; del
           render={({ field }) => (
             <FieldSet className="gap-3">
               <FieldLegend variant="label" className="mb-1">
-                {t("noAnswerMode")}
+                {t(productOwner ? "noAnswerModeProductOwner" : "noAnswerMode")}
               </FieldLegend>
               <RadioGroup value={field.value} onValueChange={field.onChange}>
                 {NO_ANSWER_MODES.map((mode) => (

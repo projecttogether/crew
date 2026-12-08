@@ -26,7 +26,9 @@ export function replyFor(
   errorMessage: string | null,
 ): Reply | null {
   switch (result.outcome) {
-    case "answered": {
+    case "answered":
+    case "note":
+    case "drafted": {
       const cited = result.sources.filter((source) => result.citedRefs.includes(source.ref));
       const answer = markdownToMrkdwn(
         result.answer ?? "",

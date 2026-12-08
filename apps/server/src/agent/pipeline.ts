@@ -44,6 +44,8 @@ export type AgentRuntime = {
   sources: SourceConnection[];
   /** Product Owner only: null for support agents. */
   repository: AgentRepository | null;
+  /** Product Owner: reads threads that went quiet and may add a note. */
+  watchThreads: boolean;
 };
 
 export type ThreadMessage = { role: "person" | "agent"; text: string };

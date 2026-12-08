@@ -83,6 +83,7 @@ async function toAgents(db: DbOrTx, rows: Row[]): Promise<Agent[]> {
     knowledgeSourceIds: links.filter((link) => link.agentId === row.id).map((link) => link.knowledgeSourceId),
     githubRepository: row.githubRepository,
     contextFiles: row.contextFiles,
+    watchThreads: row.watchThreads,
     version: row.version,
     createdAt: isoRequired(row.createdAt),
     updatedAt: isoRequired(row.updatedAt),
@@ -202,6 +203,7 @@ function columns(input: AgentInput) {
     // A support agent keeps no repository; its context files keep their value for a later switch.
     githubRepository: productOwner ? input.githubRepository : null,
     contextFiles: input.contextFiles,
+    watchThreads: input.watchThreads,
   };
 }
 

@@ -72,6 +72,7 @@ function agent(overrides: Partial<AgentRuntime> = {}): AgentRuntime {
     fallback: null,
     sources: [{ id: "s1", name: "IT KB", config: DEFAULT_SEARCH_API_CONFIG, secret: "t" }],
     repository: null,
+    watchThreads: false,
     ...overrides,
   };
 }

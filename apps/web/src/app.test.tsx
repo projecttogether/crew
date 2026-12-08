@@ -59,6 +59,7 @@ const agent: Agent = {
   knowledgeSourceIds: [SOURCE_ID],
   githubRepository: null,
   contextFiles: [],
+  watchThreads: true,
   version: 3,
   createdAt: AT,
   updatedAt: AT,
@@ -336,9 +337,9 @@ describe("pages", () => {
     await userEvent.click(screen.getByRole("radio", { name: "Product Owner" }));
     expect(await screen.findByLabelText("Repository")).toBeInTheDocument();
     expect(screen.getByLabelText("Context files")).toHaveValue("docs/VISION.md\nCONTEXT.md");
-    expect(
-      screen.getByText(/A Product Owner answers only when someone mentions the bot/),
-    ).toBeInTheDocument();
+    expect(screen.getByText(/A Product Owner answers when someone mentions the bot/)).toBeInTheDocument();
+    expect(screen.getByRole("switch", { name: "Watch threads" })).toBeChecked();
+    expect(screen.getByText("When it finds no answer")).toBeInTheDocument();
     expect(screen.queryByText("Questions in the channel")).not.toBeInTheDocument();
     expect(screen.queryByText("Wait for the request after a headline")).not.toBeInTheDocument();
     // Unchanged default instructions follow the role.

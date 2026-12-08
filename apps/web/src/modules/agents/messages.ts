@@ -68,7 +68,10 @@ export const messages = defineMessages({
     repositoryRefresh: "Check again",
     repositorySaveFirst: "Save the agent to see whether it can read the repository.",
     mentionsOnly:
-      "A Product Owner answers only when someone mentions the bot, in a channel or in a thread. It doesn't wait for requests under a headline.",
+      "A Product Owner answers when someone mentions the bot, in a channel or in a thread, and drafts a GitHub issue when asked. It doesn't wait for requests under a headline.",
+    watchThreads: "Watch threads",
+    watchThreadsHint:
+      "Reads each thread in its channels once it has been quiet for 10 minutes and posts one short note when it can add something: product context, related issues, or an offer to draft an issue. Every quiet thread goes to the model.",
 
     sectionModel: "Model",
     sectionModelHint: "The model writes the answers. The fallback takes over when the main model fails.",
@@ -118,6 +121,7 @@ export const messages = defineMessages({
     followUps: "Answer follow-ups in its threads without a mention",
     followUpsHint: "Replies in a thread the agent already answered count as questions to it.",
     noAnswerMode: "When the knowledge sources have no answer",
+    noAnswerModeProductOwner: "When it finds no answer",
     noAnswerMode_escalate: "Post a message",
     noAnswerModeHint_escalate: "Posts the message below, for example who to ask instead.",
     noAnswerMode_silent: "Stay silent",
@@ -215,6 +219,8 @@ export const messages = defineMessages({
     expectSilent: "Should stay silent",
     expectHeadline: "Should wait for the request",
     expectHandoff: "Should leave it to a person",
+    expectNote: "Should post a note",
+    expectDraft: "Should draft an issue",
     passed: "Passed",
     failed: "Failed",
     notRun: "Not run yet",
@@ -236,6 +242,12 @@ export const messages = defineMessages({
     expectation_handoff: "Should leave it to a person",
     expectationHint_handoff:
       "The pages don't cover it or only a person can do it: the agent doesn't answer (it posts its escalation message, if set).",
+    expectation_note: "Should post a note",
+    expectationHint_note:
+      "The question is a thread that went quiet (not a mention): the agent adds a note to it.",
+    expectation_draft: "Should draft an issue",
+    expectationHint_draft:
+      "The question mentions the agent and asks for an issue: it posts a draft. Nothing is created on GitHub.",
     expectedUrl: "Must cite this URL",
     expectedUrlHint: "Optional: the answer must link to this page (or say the phrases below).",
     mustSay: "Must say",
@@ -363,7 +375,10 @@ export const messages = defineMessages({
     repositoryRefresh: "Erneut prüfen",
     repositorySaveFirst: "Speichere den Agenten, um zu sehen, ob er das Repository lesen kann.",
     mentionsOnly:
-      "Ein Product Owner antwortet nur, wenn jemand den Bot erwähnt, im Kanal oder in einem Thread. Er wartet nicht auf Anfragen unter einer Überschrift.",
+      "Ein Product Owner antwortet, wenn jemand den Bot erwähnt, im Kanal oder in einem Thread, und entwirft auf Wunsch ein GitHub-Issue. Er wartet nicht auf Anfragen unter einer Überschrift.",
+    watchThreads: "Threads beobachten",
+    watchThreadsHint:
+      "Liest jeden Thread in seinen Kanälen, sobald er 10 Minuten ruhig war, und schreibt eine kurze Notiz, wenn er etwas beitragen kann: Produktkontext, verwandte Issues oder das Angebot, ein Issue zu entwerfen. Jeder ruhige Thread geht an das Modell.",
 
     sectionModel: "Modell",
     sectionModelHint:
@@ -416,6 +431,7 @@ export const messages = defineMessages({
     followUpsHint:
       "Antworten in einem Thread, in dem der Agent schon geantwortet hat, gelten als Fragen an ihn.",
     noAnswerMode: "Wenn die Wissensquellen keine Antwort haben",
+    noAnswerModeProductOwner: "Wenn er keine Antwort findet",
     noAnswerMode_escalate: "Eine Nachricht posten",
     noAnswerModeHint_escalate: "Postet die Nachricht unten, zum Beispiel wen man stattdessen fragen kann.",
     noAnswerMode_silent: "Schweigen",
@@ -511,6 +527,8 @@ export const messages = defineMessages({
     expectSilent: "Soll schweigen",
     expectHeadline: "Soll auf die Anfrage warten",
     expectHandoff: "Soll es einer Person überlassen",
+    expectNote: "Soll eine Notiz schreiben",
+    expectDraft: "Soll ein Issue entwerfen",
     passed: "Bestanden",
     failed: "Fehlgeschlagen",
     notRun: "Noch nicht ausgeführt",
@@ -532,6 +550,12 @@ export const messages = defineMessages({
     expectation_handoff: "Soll es einer Person überlassen",
     expectationHint_handoff:
       "Die Seiten decken es nicht ab oder nur eine Person kann es erledigen: Der Agent antwortet nicht (er postet seine Eskalationsnachricht, falls gesetzt).",
+    expectation_note: "Soll eine Notiz schreiben",
+    expectationHint_note:
+      "Die Frage ist ein Thread, der ruhig wurde (keine Erwähnung): Der Agent ergänzt eine Notiz.",
+    expectation_draft: "Soll ein Issue entwerfen",
+    expectationHint_draft:
+      "Die Frage erwähnt den Agenten und bittet um ein Issue: Er postet einen Entwurf. Auf GitHub wird nichts angelegt.",
     expectedUrl: "Muss diese URL zitieren",
     expectedUrlHint: "Optional: Die Antwort muss auf diese Seite verlinken (oder die Begriffe unten sagen).",
     mustSay: "Muss sagen",

@@ -36,6 +36,7 @@ export type AgentFormValues = {
   githubRepository: string;
   /** One path per line. */
   contextFiles: string;
+  watchThreads: boolean;
 };
 
 const lines = (text: string) =>
@@ -79,6 +80,7 @@ export function toFormValues(agent: Agent | null, role: AgentRole = "support"): 
       knowledgeSourceIds: [],
       githubRepository: "",
       contextFiles: DEFAULT_CONTEXT_FILES.join("\n"),
+      watchThreads: true,
     };
   }
   return {
@@ -103,6 +105,7 @@ export function toFormValues(agent: Agent | null, role: AgentRole = "support"): 
     knowledgeSourceIds: agent.knowledgeSourceIds,
     githubRepository: agent.githubRepository ?? "",
     contextFiles: agent.contextFiles.join("\n"),
+    watchThreads: agent.watchThreads,
   };
 }
 

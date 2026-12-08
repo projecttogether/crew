@@ -3,7 +3,13 @@ import { Link, useBlocker, useNavigate } from "@tanstack/react-router";
 import { useForm } from "react-hook-form";
 import { ChevronLeft, Save, Trash2 } from "lucide-react";
 import { toast } from "sonner";
-import { type Agent, type AgentInput, type AgentTest, type AgentTestInput } from "@crew/shared/api/agents";
+import {
+  type Agent,
+  type AgentInput,
+  type AgentRole,
+  type AgentTest,
+  type AgentTestInput,
+} from "@crew/shared/api/agents";
 import { Page, PageHeader } from "@/components/ui/page";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { ErrorState, LoadingState } from "@/components/ui/states";
@@ -70,6 +76,7 @@ function DeleteSection({ agent, onDeleted }: { agent: Agent; onDeleted: () => vo
 
 function TestTab(props: {
   agentId: string;
+  role: AgentRole;
   dirty: boolean;
   getDraft: () => ReturnType<typeof draftFromValues>;
   onInvalidDraft: () => void;
@@ -93,6 +100,7 @@ function TestTab(props: {
       {dialog ? (
         <TestDialog
           agentId={props.agentId}
+          role={props.role}
           test={dialog.test}
           initial={dialog.initial}
           onClose={() => setDialog(null)}
@@ -244,7 +252,13 @@ export function AgentEditor(props: {
         </TabsContent>
         <TabsContent value="test" className="mt-4">
           {agent ? (
-            <TestTab agentId={agent.id} dirty={isDirty} getDraft={getDraft} onInvalidDraft={showInvalid} />
+            <TestTab
+              agentId={agent.id}
+              role={agent.role}
+              dirty={isDirty}
+              getDraft={getDraft}
+              onInvalidDraft={showInvalid}
+            />
           ) : (
             <div className="grid gap-6">
               <TestConsole agentId={null} getDraft={getDraft} onInvalidDraft={showInvalid} />
