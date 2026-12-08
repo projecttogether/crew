@@ -101,6 +101,12 @@ export function failureReason(code: string, repository: string): string {
       return "GitHub limits requests right now. Try again in a few minutes.";
     case "expired":
       return "This draft expired. Mention me again to draft a new one.";
+    // GitHub may have created the issue anyway (no answer in time, a network
+    // error, a stopped bot process), and any other failure.
+    case "timeout":
+    case "unavailable":
+    case "unknown":
+    case "interrupted":
     default:
       return `GitHub did not confirm the issue. Check ${issues} before you try again: it may exist already.`;
   }

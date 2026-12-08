@@ -150,6 +150,14 @@ describe("draftMessage", () => {
     expect(JSON.stringify(draftMessage(draft({ title: null, body: null })).blocks)).toContain("expired");
   });
 
+  it("asks to check the issues before trying again when the issue may exist", () => {
+    for (const code of ["timeout", "unavailable", "unknown", "interrupted"]) {
+      expect(failureReason(code, "example-org/app")).toBe(
+        "GitHub did not confirm the issue. Check <https://github.com/example-org/app/issues|the issues of example-org/app> before you try again: it may exist already.",
+      );
+    }
+  });
+
   it("names what an admin can do about permission problems", () => {
     expect(failureReason("authentication", "example-org/app")).toContain('"Issues: Read and write"');
     expect(failureReason("not_installed", "example-org/app")).toContain("not installed on example-org/app");
