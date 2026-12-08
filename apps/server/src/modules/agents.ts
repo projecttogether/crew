@@ -366,8 +366,8 @@ function shownPages(
  */
 export function comparable(text: string): string {
   return text
-    .replace(/<((?:https?|mailto):[^|>\s]+)\|([^>]*)>/g, "$2")
-    .replace(/<((?:https?|mailto):[^|>\s]+)>/g, "$1")
+    .replace(/<((?:https?|mailto):[^|>\s]+)\|([^>]*)>/gi, "$2")
+    .replace(/<((?:https?|mailto):[^|>\s]+)>/gi, "$1")
     .replace(/\[([^\]]*)\]\([^)\s]*\)/g, "$1")
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")

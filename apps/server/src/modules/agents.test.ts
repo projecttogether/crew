@@ -121,5 +121,6 @@ describe("comparable", () => {
       comparable("Open [the **VPN** page](https://it.example.org/vpn) or <https://it.example.org>"),
     ).toBe("open the vpn page or https://it.example.org");
     expect(comparable("Set List<String>.")).toBe("set list<string>.");
+    expect(comparable("Open <HTTPS://it.example.org/vpn|the VPN page>.")).toBe("open the vpn page.");
   });
 });

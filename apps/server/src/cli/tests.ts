@@ -21,7 +21,7 @@ const USAGE = `cli tests run --agent <id> [--stdin] [--repeat <1-5>] [--json]
        cli tests schedule --agent <id> [--set off|weekly|monthly]`;
 
 /** What `--json` prints for one test. */
-type TestRow = {
+export type TestRow = {
   /** The saved test's ID, or the line on stdin. */
   id: string | null;
   line: number | null;
@@ -131,7 +131,7 @@ function summary(rows: TestRow[]): string {
  * that passed only in some (the model's variance), then each round's result
  * and the counts over all rounds.
  */
-function repeatSummary(rounds: TestRow[][]): string {
+export function repeatSummary(rounds: TestRow[][]): string {
   const lines: string[] = [];
   // Each test's rows: by its ID or line, as a cut-short round has fewer.
   const runsOf = new Map<string, TestRow[]>();
@@ -140,7 +140,9 @@ function repeatSummary(rounds: TestRow[][]): string {
     runsOf.set(key, [...(runsOf.get(key) ?? []), row]);
   }
   const byTest = [...runsOf.values()];
-  const failed = byTest.filter((runs) => runs.every((row) => !row.passed));
+  // In every round: only tests every round ran.
+  const everyRound = byTest.filter((runs) => runs.length === rounds.length);
+  const failed = everyRound.filter((runs) => runs.every((row) => !row.passed));
   const unstable = byTest.filter((runs) => runs.some((row) => row.passed) && runs.some((row) => !row.passed));
   for (const runs of failed) {
     const row = runs[runs.length - 1]!;
@@ -158,11 +160,17 @@ function repeatSummary(rounds: TestRow[][]): string {
   const passedPerRound = rounds.map((round) => round.filter((row) => row.passed).length);
   const passed = passedPerRound.reduce((sum, count) => sum + count, 0);
   const mean = passed / rounds.length;
-  // Passed in every round: only tests every round ran.
-  const always = byTest.filter((runs) => runs.length === rounds.length && runs.every((row) => row.passed));
+  const always = everyRound.filter((runs) => runs.every((row) => row.passed));
+  // A round cut short, or saved tests changed between rounds: each round's own count.
+  const sizes = rounds.map((round) => round.length);
+  const even = sizes.every((size) => size === byTest.length);
+  const perRound = even
+    ? passedPerRound.join(", ")
+    : passedPerRound.map((count, index) => `${count} of ${sizes[index]}`).join(", ");
+  const partial = byTest.length - everyRound.length;
   lines.push(
-    `${rounds.length} rounds of ${byTest.length} tests: ${passedPerRound.join(", ")} passed (mean ${mean.toFixed(1)}, ${percent(passed, rounds.flat().length)})`,
-    `In every round: ${always.length} passed, ${failed.length} failed; ${unstable.length} unstable`,
+    `${rounds.length} rounds of ${byTest.length} tests: ${perRound} passed (mean ${mean.toFixed(1)}, ${percent(passed, rounds.flat().length)})`,
+    `In every round: ${always.length} passed, ${failed.length} failed; ${unstable.length} unstable${partial > 0 ? `; ${partial} not run in every round` : ""}`,
     `Over all rounds:`,
     ...counts(rounds.flat()).map((line) => `  ${line}`),
   );
