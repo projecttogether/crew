@@ -98,6 +98,17 @@ describe("runToolLoop", () => {
     expect(model.inputTokens).toBe(20);
   });
 
+  it("stops a model that keeps calling unknown tools", async () => {
+    const requests = fakeModels({
+      Main: Array.from({ length: 50 }, (_, index) => ({ toolCalls: [call(`u${index}`, "nope", {})] })),
+    });
+    await expect(
+      runToolLoop({ caller: caller(), system: "S", content, tools: [echo], final, maxCalls: 3 }),
+    ).rejects.toMatchObject({ code: "invalid_output" });
+    expect(requests).toHaveLength(7);
+    expect(requests[3]!.request.tools.map((tool) => tool.name)).toEqual([FINAL_ANSWER]);
+  });
+
   it("offers only final_answer once the tool calls are used up", async () => {
     const many = Array.from({ length: 4 }, (_, index) => ({
       toolCalls: [call(`c${index}`, "echo", { text: "x" })],

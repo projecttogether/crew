@@ -95,6 +95,11 @@ which key is in use. To change keys, generate a new one on GitHub, paste it
 here, then delete the old one on GitHub. A repository the App is not
 installed on is read anonymously if it is public.
 
+Editors can point a Product Owner agent at any repository the App is
+installed on, read it in the test console and answer from it in their
+agent's channels. Install the App only on repositories that editors and
+those channels may read.
+
 ## 5. Create an agent
 
 On the **Agents** page:

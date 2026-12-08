@@ -68,10 +68,16 @@ export async function runToolLoop<T>(options: ToolLoopOptions<T>): Promise<ToolL
   const outputs: string[] = [];
   let corrected = false;
   let nudged = 0;
+  let turns = 0;
   const budgetLeft = () => calls.length < maxCalls && now() < deadline;
 
   for (;;) {
-    const open = budgetLeft();
+    // After the budget: at most two nudges, one correction and one last answer.
+    if (turns >= maxCalls + 4)
+      throw new LlmError("invalid_output", "The model did not return a usable answer");
+    // Turns count too: calls to unknown tools use no budget otherwise.
+    const open = budgetLeft() && turns < maxCalls;
+    turns += 1;
     const response = await options.caller.callTools({
       system: options.system,
       messages,

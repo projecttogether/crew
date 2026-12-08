@@ -21,6 +21,7 @@ let calls: Call[];
 let commit: string;
 let archives: Record<string, Buffer>;
 let failCommits: number | null;
+let defaultBranch: string;
 
 const top = (sha: string) => `example-org-app-${sha.slice(0, 7)}`;
 const files = (sha: string, items: TarItem[]) =>
@@ -32,6 +33,7 @@ beforeEach(() => {
   calls = [];
   commit = SHA1;
   failCommits = null;
+  defaultBranch = "main";
   archives = {
     [SHA1]: files(SHA1, [
       { path: "README.md", content: "# Example app\nPlanetary boundaries.\n" },
@@ -55,8 +57,8 @@ beforeEach(() => {
       authorization: new Headers(init?.headers).get("authorization"),
       redirect: init?.redirect,
     });
-    if (url === API) return Response.json({ default_branch: "main" });
-    if (url === `${API}/commits/main`) {
+    if (url === API) return Response.json({ default_branch: defaultBranch });
+    if (url === `${API}/commits/${defaultBranch}`) {
       if (failCommits !== null) return new Response("{}", { status: failCommits });
       return new Response(commit);
     }
@@ -116,13 +118,14 @@ describe("getSnapshot", () => {
     await getSnapshot(repo, start + CHECK_INTERVAL_MS - 1);
     expect(calls).toEqual([]);
     await getSnapshot(repo, start + CHECK_INTERVAL_MS);
-    expect(calls.map((call) => call.url)).toEqual([`${API}/commits/main`]);
+    expect(calls.map((call) => call.url)).toEqual([API, `${API}/commits/main`]);
     commit = SHA2;
     calls = [];
     const newer = await getSnapshot(repo, start + 2 * CHECK_INTERVAL_MS);
     expect(newer.commit).toBe(SHA2);
     expect(newer.files.get("README.md")).toBe("# Version 2\n");
     expect(calls.map((call) => call.url)).toEqual([
+      API,
       `${API}/commits/main`,
       `${API}/tarball/${SHA2}`,
       `${DOWNLOAD}/${SHA2}`,
@@ -149,6 +152,30 @@ describe("getSnapshot", () => {
       access: "anonymous",
       error: "GitHub returned an error (HTTP 502)",
     });
+  });
+
+  it("follows a new default branch", async () => {
+    const start = Date.now();
+    await getSnapshot(repo, start);
+    defaultBranch = "trunk";
+    commit = SHA2;
+    const newer = await getSnapshot(repo, start + CHECK_INTERVAL_MS);
+    expect(newer).toMatchObject({ branch: "trunk", commit: SHA2 });
+  });
+
+  it("forgets the copy when GitHub no longer lets it read the repository", async () => {
+    const start = Date.now();
+    await getSnapshot(repo, start);
+    failCommits = 404;
+    await expect(getSnapshot(repo, start + CHECK_INTERVAL_MS)).rejects.toMatchObject({ code: "not_found" });
+    expect(await repositoryStatus(repo)).toMatchObject({ commit: null, files: null });
+  });
+
+  it("starts over when the GitHub App changes", async () => {
+    const start = Date.now();
+    expect((await getSnapshot(repo, start)).access).toBe("anonymous");
+    const credentials = { appId: "1", privateKey: testAppKey().privateKey };
+    expect((await getSnapshot({ ...repo, credentials }, start + 1)).access).toBe("app");
   });
 
   it("explains a repository it cannot find, and waits a minute before asking again", async () => {

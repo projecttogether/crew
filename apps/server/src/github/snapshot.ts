@@ -172,7 +172,8 @@ async function download(repo: GithubRepository, commit: string, access: Access) 
 
 type CacheEntry = {
   snapshot: Snapshot | null;
-  branch: string | null;
+  /** The GitHub App the snapshot was read with; null for anonymous access. */
+  appId: string | null;
   /** When the last check or download succeeded. */
   checkedAt: number;
   failedAt: number | null;
@@ -195,15 +196,11 @@ async function refresh(repo: GithubRepository, entry: CacheEntry, now: number): 
     const access = await repositoryAccess(repo, { contents: "read" });
     const notFound = notFoundMessage(repo, access);
     const base = `/repos/${repo.owner}/${repo.name}`;
-    const branch =
-      entry.snapshot && entry.branch
-        ? entry.branch
-        : (
-            await githubJson<{ default_branch: string }>(
-              { path: base, authorization: access.authorization },
-              notFound,
-            )
-          ).default_branch;
+    // Looked up on every check: the default branch may have changed.
+    const { default_branch: branch } = await githubJson<{ default_branch: string }>(
+      { path: base, authorization: access.authorization },
+      notFound,
+    );
     const response = await githubFetch({
       path: `${base}/commits/${encodeURIComponent(branch)}`,
       authorization: access.authorization,
@@ -227,7 +224,6 @@ async function refresh(repo: GithubRepository, entry: CacheEntry, now: number): 
       };
       entry.snapshot = snapshot;
     }
-    entry.branch = branch;
     entry.checkedAt = now;
     entry.failedAt = null;
     entry.error = null;
@@ -240,8 +236,8 @@ async function refresh(repo: GithubRepository, entry: CacheEntry, now: number): 
     }
     entry.error = failure;
     entry.failedAt = now;
-    // The default branch may have been renamed: look it up again next time.
-    entry.branch = null;
+    // GitHub denies access (App uninstalled, repository private or gone): forget the copy.
+    if (failure.code === "not_found" || failure.code === "authentication") entry.snapshot = null;
     if (entry.snapshot) return entry.snapshot;
     throw failure;
   }
@@ -254,9 +250,11 @@ async function refresh(repo: GithubRepository, entry: CacheEntry, now: number): 
  */
 export function getSnapshot(repo: GithubRepository, now = Date.now()): Promise<Snapshot> {
   const key = keyOf(repo);
+  const appId = repo.credentials?.appId ?? null;
   let entry = cache.get(key);
-  if (!entry) {
-    entry = { snapshot: null, branch: null, checkedAt: 0, failedAt: null, error: null, inflight: null };
+  // A new or removed GitHub App starts over: the old copy may hold what the new access cannot read.
+  if (!entry || (entry.appId !== appId && !entry.inflight)) {
+    entry = { snapshot: null, appId, checkedAt: 0, failedAt: null, error: null, inflight: null };
     cache.set(key, entry);
   }
   if (entry.inflight) return entry.inflight;
