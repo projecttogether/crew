@@ -4,6 +4,7 @@ import { ConfigError } from "../config";
 import { isFailedQuery } from "../logger";
 import { agents } from "./agents";
 import { app } from "./app";
+import { github } from "./github";
 import { UsageError, type CliIo } from "./io";
 import { knowledgeSources } from "./knowledge-sources";
 import { providers } from "./providers";
@@ -12,7 +13,7 @@ import { slack } from "./slack";
 import { testsCommand } from "./tests";
 
 /** The settings of the admin interface, in the order of its setup steps. */
-export const SETTINGS: Setting[] = [providers, knowledgeSources, slack, agents, app];
+export const SETTINGS: Setting[] = [providers, knowledgeSources, slack, github, agents, app];
 
 const DOCS =
   "https://github.com/projecttogether/crew/blob/main/docs/deployment.md#settings-from-the-command-line";
@@ -52,6 +53,8 @@ Options of some settings:
                                               a test search (required)
   show slack --channels                       the channels the bot can see
   show slack --manifest [--name <app name>]   the manifest for a new Slack app
+  apply github                                the App ID and the key file in one body:
+                                              jq -Rs '{appId: "123456", privateKey: .}' app.pem
 
 Settings (lists: providers, knowledge-sources, agents):
 ${SETTINGS.map((setting) => `  ${setting.name.padEnd(width)}  ${setting.label}`).join("\n")}

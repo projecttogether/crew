@@ -13,6 +13,8 @@ const ROOT = path.resolve(import.meta.dirname, "..");
 
 const PUBLIC_HOSTS = new Set([
   "github.com",
+  // GitHub's API (the Product Owner's repositories and issues).
+  "api.github.com",
   // The license's text.
   "www.apache.org",
   // SVG's namespace (public/favicon.svg).
