@@ -1,9 +1,14 @@
 # Crew
 
-ProjectTogether's open-source AI agents for Slack. People ask questions
-in a support channel; the agent searches your knowledge base and answers in
-the thread, with links to the pages it used. When it doesn't know, it says
-who to ask instead, or stays silent and lets a person answer.
+ProjectTogether's open-source AI agents for Slack. Each agent has a role:
+
+- **Support:** people ask questions in a support channel; the agent searches
+  your knowledge base and answers in the thread, with links to the pages it
+  used. When it doesn't know, it says who to ask instead, or stays silent and
+  lets a person answer.
+- **Product Owner:** the agent knows one product from its GitHub repository.
+  When someone mentions the bot, it reads the product's documents, code and
+  issues and answers with links to the lines and issues it used.
 
 Admins set everything up in a web interface: the model providers and their
 API keys, where the knowledge comes from, and any number of agents, each
@@ -20,9 +25,13 @@ admin interface ──▶ PostgreSQL ◀── bot reloads agents and settings o
 
 ## Features
 
-- **Several agents**, each with instructions, Slack channels, reply behavior
-  (answer questions without a mention, or only when mentioned) and its own
-  knowledge sources.
+- **Several agents**, each with a role, instructions, Slack channels, reply
+  behavior (answer questions without a mention, or only when mentioned) and
+  its own knowledge sources.
+- **Product Owner agents** read their product's GitHub repository: context
+  files such as `docs/VISION.md` always, and more with read-only tools
+  (list, search and read files, search issues). Public repositories work
+  without setup; private ones need a GitHub App.
 - **Model providers:** Anthropic, OpenAI, Mistral AI, and any
   OpenAI-compatible API (Azure OpenAI, a self-hosted vLLM or Ollama). Each
   agent has a main model and an optional fallback model on another provider.
@@ -54,8 +63,8 @@ admin interface ──▶ PostgreSQL ◀── bot reloads agents and settings o
   Ubuntu), settings from the command line, sign-in, upgrades, builds and
   deploys, backups.
 - [Configuration](docs/configuration.md): every environment variable.
-- [Admin guide](docs/admin-guide.md): connect Slack, add providers and
-  knowledge sources, set up and test agents.
+- [Admin guide](docs/admin-guide.md): connect Slack and GitHub, add
+  providers and knowledge sources, set up and test agents.
 - [Knowledge sources](docs/knowledge-sources.md): the search API contract.
 - [Architecture](docs/architecture.md): how it works inside.
 - [Contributing](CONTRIBUTING.md): development setup and checks.

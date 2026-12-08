@@ -1,9 +1,11 @@
 import { asc, eq, inArray } from "drizzle-orm";
-import type { AgentInput, NoAnswerMode, ReplyMode } from "@crew/shared/api/agents";
+import type { AgentInput, AgentRole, NoAnswerMode, ReplyMode } from "@crew/shared/api/agents";
 import type { ProviderKind } from "@crew/shared/api/providers";
 import type { DbOrTx } from "../db/client";
 import { agentChannels, agentKnowledgeSources, agents, knowledgeSources, providers } from "../db/schema";
 import { decryptSecret } from "../core/crypto";
+import { getGithubCredentials } from "../core/settings";
+import type { GithubAppCredentials } from "../github/app-auth";
 import type { ProviderConnection } from "../llm";
 import type { SourceConnection } from "../knowledge/search-api";
 import type { AgentRuntime, ModelTarget } from "./pipeline";
@@ -38,15 +40,18 @@ function build(
   sourceIds: string[],
   providerRows: Map<string, ProviderRow>,
   sourceRows: Map<string, SourceRow>,
+  github: GithubAppCredentials | null,
 ): AgentRuntime {
   const target = (providerId: string | null, model: string | null): ModelTarget | null => {
     const row = providerId ? providerRows.get(providerId) : undefined;
     return row && model?.trim() ? { connection: providerConnection(row), model: model.trim() } : null;
   };
+  const [owner, name] = fields.githubRepository?.split("/") ?? [];
   return {
     id,
     name: fields.name,
     enabled: fields.enabled,
+    role: fields.role as AgentRole,
     instructions: fields.instructions,
     replyMode: fields.replyMode as ReplyMode,
     followUpsInThreads: fields.followUpsInThreads,
@@ -64,7 +69,16 @@ function build(
       const row = sourceRows.get(sourceId);
       return row ? [sourceConnection(row)] : [];
     }),
+    repository:
+      fields.role === "product_owner" && owner && name
+        ? { owner, name, credentials: github, contextFiles: fields.contextFiles }
+        : null,
   };
+}
+
+/** The GitHub App, only when a Product Owner needs it. */
+async function githubFor(db: DbOrTx, roles: string[]): Promise<GithubAppCredentials | null> {
+  return roles.includes("product_owner") ? getGithubCredentials(db) : null;
 }
 
 async function lookups(db: DbOrTx, providerIds: string[], sourceIds: string[]) {
@@ -101,12 +115,17 @@ export async function loadAgentRuntimes(db: DbOrTx, onlyId?: string): Promise<Ag
   const { providerRows, sourceRows } = await lookups(db, providerIds, [
     ...new Set(links.map((link) => link.knowledgeSourceId)),
   ]);
+  const github = await githubFor(
+    db,
+    rows.map((row) => row.role),
+  );
   return rows.map((row) =>
     build(
       row.id,
       {
         name: row.name,
         enabled: row.enabled,
+        role: row.role as AgentRole,
         instructions: row.instructions,
         providerId: row.providerId,
         model: row.model,
@@ -121,11 +140,14 @@ export async function loadAgentRuntimes(db: DbOrTx, onlyId?: string): Promise<Ag
         displayName: row.displayName,
         iconUrl: row.iconUrl,
         readImages: row.readImages,
+        githubRepository: row.githubRepository,
+        contextFiles: row.contextFiles,
       },
       channels.filter((channel) => channel.agentId === row.id).map((channel) => channel.channelId),
       links.filter((link) => link.agentId === row.id).map((link) => link.knowledgeSourceId),
       providerRows,
       sourceRows,
+      github,
     ),
   );
 }
@@ -141,5 +163,6 @@ export async function runtimeFromInput(
   );
   const { providerRows, sourceRows } = await lookups(db, providerIds, input.knowledgeSourceIds);
   const { channels, knowledgeSourceIds, ...fields } = input;
-  return build(id, fields, channels, knowledgeSourceIds, providerRows, sourceRows);
+  const github = await githubFor(db, [input.role]);
+  return build(id, fields, channels, knowledgeSourceIds, providerRows, sourceRows, github);
 }

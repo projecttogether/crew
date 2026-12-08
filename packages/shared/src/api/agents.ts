@@ -30,6 +30,48 @@ export const agentChannelSchema = z.object({
   name: z.string().nullable(),
 });
 
+/**
+ * What an agent is, built into the code: how it listens, its base prompts
+ * and its tools.
+ * - support: answers questions in its channels from its knowledge sources.
+ * - product_owner: knows one product's GitHub repository (its docs, code and
+ *   issues) and answers when someone mentions it.
+ */
+export const AGENT_ROLES = ["support", "product_owner"] as const;
+export const agentRoleSchema = z.enum(AGENT_ROLES);
+export type AgentRole = z.infer<typeof agentRoleSchema>;
+
+/** A GitHub repository as `owner/name`. */
+export const githubRepositorySchema = z
+  .string()
+  .trim()
+  .regex(
+    /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})\/(?!\.\.?$)[A-Za-z0-9._-]{1,100}$/,
+    "Use the repository as owner/name, e.g. example-org/example-app",
+  );
+
+/**
+ * A file of the repository, relative to its root, e.g. `docs/VISION.md`; a
+ * path ending in `/` means every text file in that folder.
+ */
+export const contextFileSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(300)
+  .refine(
+    (path) =>
+      !path.startsWith("/") &&
+      !path.includes("\\") &&
+      path
+        .split("/")
+        .every((part, index, parts) => (part !== "" || index === parts.length - 1) && part !== ".."),
+    "Use a path in the repository, e.g. docs/VISION.md or docs/",
+  );
+
+/** Files a new Product Owner agent always reads: the product vision and the repository's context. */
+export const DEFAULT_CONTEXT_FILES = ["docs/VISION.md", "CONTEXT.md"];
+
 /** How often the bot runs an agent's saved tests by itself. */
 export const TEST_SCHEDULES = ["off", "weekly", "monthly"] as const;
 export const testScheduleSchema = z.enum(TEST_SCHEDULES);
@@ -39,6 +81,7 @@ export const agentSchema = z.object({
   id: idSchema,
   name: z.string(),
   enabled: z.boolean(),
+  role: agentRoleSchema,
   /** What the agent does, its tone and its limits. Becomes part of the system prompt. */
   instructions: z.string(),
   providerId: idSchema.nullable(),
@@ -68,6 +111,10 @@ export const agentSchema = z.object({
   testSchedule: testScheduleSchema,
   channels: z.array(agentChannelSchema),
   knowledgeSourceIds: z.array(idSchema),
+  /** Product Owner: the product's repository, `owner/name`. */
+  githubRepository: z.string().nullable(),
+  /** Product Owner: files (or folders, ending in `/`) of the repository that go into every prompt. */
+  contextFiles: z.array(z.string()),
   /** Increases with every change; send it back with an update to detect conflicting edits. */
   version: z.number().int(),
   createdAt: z.string(),
@@ -103,8 +150,24 @@ export const agentInputSchema = z
     readImages: z.boolean(),
     channels: z.array(slackChannelIdSchema).max(50),
     knowledgeSourceIds: z.array(idSchema).max(20),
+    // Bodies from before roles keep working: they describe support agents.
+    role: agentRoleSchema.default("support"),
+    githubRepository: z
+      .preprocess(
+        (value) => (typeof value === "string" && value.trim() === "" ? null : value),
+        githubRepositorySchema.nullable(),
+      )
+      .default(null),
+    contextFiles: z.array(contextFileSchema).max(20).default(DEFAULT_CONTEXT_FILES),
   })
   .superRefine((value, ctx) => {
+    if (value.role === "product_owner" && !value.githubRepository) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["githubRepository"],
+        message: "Enter the product's repository, e.g. example-org/example-app",
+      });
+    }
     if (value.enabled) {
       if (!value.providerId)
         ctx.addIssue({ code: "custom", path: ["providerId"], message: "Choose a provider" });
@@ -139,6 +202,17 @@ export const DEFAULT_INSTRUCTIONS = `You are the IT support assistant of our org
 Answer questions about our IT tools and accounts, such as passwords, email, laptops, Wi-Fi and software.
 Stay silent on messages that are not questions for you: thanks, chat between colleagues, announcements, and requests that a person must carry out (for example "please create an account for …").
 Keep answers short: a few sentences or steps.`;
+
+/** Default instructions for a new Product Owner agent. */
+export const DEFAULT_PRODUCT_OWNER_INSTRUCTIONS = `You are the product owner of our product in this Slack channel.
+
+When the team discusses features, bugs or plans, give them context: the product's vision and roadmap, how the product works today, and related issues.
+Keep answers short: a few sentences or a short list.`;
+
+/** The default instructions of an agent with `role`. */
+export function defaultInstructions(role: AgentRole): string {
+  return role === "product_owner" ? DEFAULT_PRODUCT_OWNER_INSTRUCTIONS : DEFAULT_INSTRUCTIONS;
+}
 
 export const DEFAULT_ESCALATION_MESSAGE =
   "I couldn't find an answer to this. Someone from the team will get back to you.";
@@ -177,8 +251,12 @@ export const previewInputSchema = z.object({
 export type PreviewInput = z.input<typeof previewInputSchema>;
 
 export const retrievedSourceSchema = z.object({
-  /** Reference the model cites, e.g. "S1". */
+  /**
+   * Reference the model cites: "S1" for a passage of a knowledge source; for
+   * a Product Owner also "F1" for lines of a repository file and "I12" for issue #12.
+   */
   ref: z.string(),
+  /** The knowledge source, or the repository (`owner/name`) of a file or issue. */
   knowledgeSourceName: z.string(),
   title: z.string(),
   url: z.string().nullable(),
@@ -191,6 +269,7 @@ export const previewResultSchema = z.object({
   outcome: outcomeSchema,
   /** Why the agent answered or stayed silent, in its own words. */
   reason: z.string().nullable(),
+  /** The knowledge searches; for a Product Owner also its repository tool calls, e.g. `read_file README.md`. */
   searchQueries: z.array(z.string()),
   sources: z.array(retrievedSourceSchema),
   /** Refs of the sources the answer cites. */

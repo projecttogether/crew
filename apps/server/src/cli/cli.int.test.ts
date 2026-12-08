@@ -20,6 +20,7 @@ import { SERVER_ROOT } from "../paths";
 import { TEST_DATABASE_URL } from "../test/env";
 import { createUser, request, resetDatabase } from "../test/helpers";
 import { runCli } from "./main";
+import { testAppKey } from "../test/github";
 
 // Sign-in is the OIDC provider's job; the page's requests act as a person from the database.
 vi.mock("../auth/resolve", async () => {
@@ -76,6 +77,9 @@ function fakeModel(options: { fail?: boolean } = {}) {
       calls.push({ apiKey: connection.apiKey, model: request.model });
       if (options.fail) throw new Error("connection refused");
       return { text: '{"ok": true}', inputTokens: 7, outputTokens: 3, refused: false };
+    },
+    async chatTools() {
+      throw new Error("no tool calls in this test");
     },
     async listModels() {
       return [{ id: "small-model", name: "Small" }];
@@ -156,6 +160,7 @@ describe("cli settings list", () => {
       "providers          not set     no providers yet\n" +
         "knowledge-sources  not set     no knowledge sources yet\n" +
         "slack              not set\n" +
+        "github             not set     public repositories only, anonymously\n" +
         "agents             not set     no agents yet\n" +
         "app                not set     the defaults, keeps texts 90 days, reaction :eyes:\n",
     );
@@ -177,6 +182,7 @@ describe("cli settings list", () => {
       },
       { name: "knowledge-sources", id: null, state: "not set", hints: ["no knowledge sources yet"] },
       { name: "slack", id: null, state: "not set", hints: [] },
+      { name: "github", id: null, state: "not set", hints: ["public repositories only, anonymously"] },
       { name: "agents", id: null, state: "not set", hints: ["no agents yet"] },
       {
         name: "app",
@@ -412,6 +418,46 @@ describe("cli settings … knowledge-sources", () => {
   });
 });
 
+describe("cli settings … github", () => {
+  it("saves the App with its key from stdin, shows only the fingerprint and checks it", async () => {
+    const { privateKey } = testAppKey();
+    const keyBody = privateKey.split("\n")[1]!;
+    const partial = await cli(["settings", "apply", "github"], { appId: "123456" });
+    expect(partial).toMatchObject({ code: 0, stderr: "" });
+    expect((await cli(["settings", "list"])).stdout).toContain(
+      "github             incomplete  App ID 123456, no private key\n",
+    );
+    const applied = await cli(["settings", "apply", "github"], { privateKey });
+    expect(applied).toMatchObject({ code: 0, stderr: "" });
+    expect(applied.json()).toMatchObject({ appId: "123456", hasPrivateKey: true });
+    const fingerprint = applied.json().privateKeyFingerprint as string;
+    expect(fingerprint).toMatch(/^SHA256:/);
+    expect((await cli(["settings", "list"])).stdout).toContain(
+      `github             set         App ID 123456, key ${fingerprint}\n`,
+    );
+    const [row] = await getDb().select().from(settings).where(eq(settings.key, "github"));
+    expect(JSON.stringify(row?.value)).toMatch(/"privateKeyEncrypted":"v1:/);
+    expect(JSON.stringify(row?.value)).not.toContain(keyBody);
+    expect((await auditEntries("github.updated")).map((entry) => entry.summary)).toEqual([
+      "Changed the GitHub App: App ID (cli settings apply github)",
+      "Changed the GitHub App: private key (cli settings apply github)",
+    ]);
+
+    stubFetch({ "https://api.github.com/app": () => new Response("{}", { status: 401 }) });
+    const tested = await cli(["settings", "test", "github"]);
+    expect(tested.json()).toMatchObject({ ok: false, appName: null });
+    expect(tested.json().message).toContain("GitHub rejected");
+    expect(printed.join("")).not.toContain(keyBody);
+  });
+
+  it("refuses a key that is not a PEM file", async () => {
+    const refused = await cli(["settings", "apply", "github"], { appId: "123456", privateKey: "ghp_token" });
+    expect(refused.code).not.toBe(0);
+    expect(refused.stderr).toContain("Paste the whole private key file");
+    expect(await getDb().select().from(settings).where(eq(settings.key, "github"))).toEqual([]);
+  });
+});
+
 describe("cli settings … slack", () => {
   it("saves both tokens, checks them, lists channels and prints the manifest", async () => {
     const calls = stubSlack();
@@ -639,6 +685,9 @@ describe("cli tests run", () => {
           outputTokens: 3,
           refused: false,
         };
+      },
+      async chatTools() {
+        throw new Error("no tool calls in this test");
       },
       async listModels() {
         return [];
@@ -1047,7 +1096,7 @@ describe("the cli process", () => {
     expect(applied.stderr).toMatch(/^Created\. ID: [0-9a-f-]{36}\n$/);
     const listed = await runProcess(["settings", "list", "--json"]);
     expect(listed.code).toBe(0);
-    expect(JSON.parse(listed.stdout)).toHaveLength(5);
+    expect(JSON.parse(listed.stdout)).toHaveLength(6);
     const refused = await runProcess(["settings", "apply", "app"], { stdin: "{}" });
     expect(refused).toMatchObject({ code: 1, stdout: "" });
     expect(refused.stderr).toContain("retentionDays:");

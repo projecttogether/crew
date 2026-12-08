@@ -226,3 +226,178 @@ describe("extractJson", () => {
     expect(() => extractJson("nothing")).toThrow();
   });
 });
+
+describe("tool calling", () => {
+  const tools = [
+    {
+      name: "read_file",
+      description: "Reads a file.",
+      inputSchema: { type: "object", properties: { path: { type: "string" } }, required: ["path"] },
+    },
+    { name: "final_answer", description: "The answer.", inputSchema: { type: "object", properties: {} } },
+  ];
+  const history = [
+    { role: "user" as const, content: [{ type: "text" as const, text: "What is it?" }] },
+    {
+      role: "assistant" as const,
+      text: "",
+      toolCalls: [{ id: "call_1", name: "read_file", input: { path: "README.md" } }],
+    },
+    {
+      role: "tool" as const,
+      results: [{ callId: "call_1", content: "<tool_result>…</tool_result>", isError: false }],
+    },
+  ];
+  const toolRequest = {
+    model: "test-model",
+    system: "Be brief.",
+    messages: history,
+    tools,
+    toolChoice: "any" as const,
+  };
+
+  it("OpenAI-compatible: sends tools, history and tool results, and reads the calls", async () => {
+    handler = () => ({
+      status: 200,
+      body: {
+        ...completion(""),
+        choices: [
+          {
+            index: 0,
+            finish_reason: "tool_calls",
+            message: {
+              role: "assistant",
+              content: null,
+              refusal: null,
+              tool_calls: [
+                {
+                  id: "call_2",
+                  type: "function",
+                  function: { name: "final_answer", arguments: '{"status":"answered"}' },
+                },
+                { id: "call_3", type: "function", function: { name: "read_file", arguments: "{not json" } },
+              ],
+            },
+          },
+        ],
+      },
+    });
+    const client = llmClient({ kind: "mistral", name: "Mistral", baseUrl: `${baseUrl}/v1`, apiKey: "m" });
+    const response = await client.chatTools(toolRequest);
+    expect(response).toEqual({
+      text: "",
+      toolCalls: [
+        { id: "call_2", name: "final_answer", input: { status: "answered" } },
+        { id: "call_3", name: "read_file", input: "{not json" },
+      ],
+      inputTokens: 10,
+      outputTokens: 2,
+      refused: false,
+    });
+    expect(requests[0]!.body).toMatchObject({
+      tool_choice: "required",
+      tools: [
+        {
+          type: "function",
+          function: { name: "read_file", description: "Reads a file.", parameters: tools[0]!.inputSchema },
+        },
+        { type: "function", function: { name: "final_answer" } },
+      ],
+      messages: [
+        { role: "system", content: "Be brief." },
+        { role: "user", content: [{ type: "text", text: "What is it?" }] },
+        {
+          role: "assistant",
+          content: null,
+          tool_calls: [
+            {
+              id: "call_1",
+              type: "function",
+              function: { name: "read_file", arguments: '{"path":"README.md"}' },
+            },
+          ],
+        },
+        { role: "tool", tool_call_id: "call_1", content: "<tool_result>…</tool_result>" },
+      ],
+    });
+  });
+
+  it("OpenAI-compatible: names the one tool, and falls back to auto when the API rejects tool_choice", async () => {
+    handler = (_path, body) =>
+      typeof body.tool_choice === "object"
+        ? { status: 400, body: { error: { message: "tool_choice must be one of auto, none" } } }
+        : { status: 200, body: completion("Here is my answer.") };
+    const client = llmClient({
+      kind: "openai_compatible",
+      name: "vLLM",
+      baseUrl: `${baseUrl}/v1`,
+      apiKey: null,
+    });
+    const response = await client.chatTools({ ...toolRequest, toolChoice: { name: "final_answer" } });
+    expect(response).toMatchObject({ text: "Here is my answer.", toolCalls: [] });
+    expect(requests.map((sent) => sent.body.tool_choice)).toEqual([
+      { type: "function", function: { name: "final_answer" } },
+      "auto",
+    ]);
+  });
+
+  it("Anthropic: sends tool_use and tool_result blocks and reads the calls", async () => {
+    handler = () => ({
+      status: 200,
+      body: {
+        id: "msg_2",
+        type: "message",
+        role: "assistant",
+        model: "test-model",
+        content: [
+          { type: "text", text: "Let me look." },
+          { type: "tool_use", id: "toolu_2", name: "read_file", input: { path: "docs/VISION.md" } },
+        ],
+        stop_reason: "tool_use",
+        stop_sequence: null,
+        usage: { input_tokens: 30, output_tokens: 8 },
+      },
+    });
+    const client = llmClient({ kind: "anthropic", name: "Anthropic", baseUrl, apiKey: "k" });
+    const response = await client.chatTools({ ...toolRequest, toolChoice: { name: "read_file" } });
+    expect(response).toEqual({
+      text: "Let me look.",
+      toolCalls: [{ id: "toolu_2", name: "read_file", input: { path: "docs/VISION.md" } }],
+      inputTokens: 30,
+      outputTokens: 8,
+      refused: false,
+    });
+    expect(requests[0]!.body).toMatchObject({
+      system: "Be brief.",
+      tool_choice: { type: "tool", name: "read_file" },
+      tools: [
+        { name: "read_file", description: "Reads a file.", input_schema: tools[0]!.inputSchema },
+        { name: "final_answer" },
+      ],
+      messages: [
+        { role: "user", content: [{ type: "text", text: "What is it?" }] },
+        {
+          role: "assistant",
+          content: [{ type: "tool_use", id: "call_1", name: "read_file", input: { path: "README.md" } }],
+        },
+        {
+          role: "user",
+          content: [{ type: "tool_result", tool_use_id: "call_1", content: "<tool_result>…</tool_result>" }],
+        },
+      ],
+    });
+    await client.chatTools(toolRequest);
+    expect(requests[1]!.body.tool_choice).toEqual({ type: "any" });
+  });
+
+  it.each(["openai", "anthropic"] as const)("maps %s errors as for JSON calls", async (kind) => {
+    handler = () => ({ status: 401, body: { error: { message: "bad key" } } });
+    const client = llmClient({
+      kind,
+      name: kind,
+      baseUrl: kind === "openai" ? `${baseUrl}/v1` : baseUrl,
+      apiKey: "x",
+    });
+    await expect(client.chatTools(toolRequest)).rejects.toMatchObject({ code: "authentication" });
+  });
+});

@@ -8,6 +8,9 @@ import { createUser, request, resetDatabase } from "../test/helpers";
 import { setLlmClientFactoryForTests } from "../llm";
 import { ensureEnvironmentAdmins } from "../auth/bootstrap";
 import { settledTestRuns } from "./test-runs";
+import { testAppKey } from "../test/github";
+import { clearInstallationTokensForTests } from "../github/app-auth";
+import { clearSnapshotsForTests } from "../github/snapshot";
 
 // Sign-in is the OIDC provider's job; these tests act as a person from the database.
 vi.mock("../auth/resolve", async () => {
@@ -50,6 +53,9 @@ function agentInput(overrides: Partial<AgentInput> = {}): AgentInput {
     readImages: true,
     channels: [],
     knowledgeSourceIds: [],
+    role: "support",
+    githubRepository: null,
+    contextFiles: [],
     ...overrides,
   };
 }
@@ -205,6 +211,9 @@ describe("agents", () => {
             : JSON.stringify({ status: "answered", answer: "Floor 2.", citedRefs: ["S1"] });
         return { text, inputTokens: 1, outputTokens: 1, refused: false };
       },
+      async chatTools() {
+        throw new Error("no tool calls in this test");
+      },
       async listModels() {
         return [{ id: "m1", name: null }];
       },
@@ -318,6 +327,136 @@ describe("agents", () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+});
+
+describe("github", () => {
+  it("stores the App's private key encrypted, shows only its fingerprint and checks the App", async () => {
+    const admin = await createUser("admin");
+    const editor = await createUser("editor");
+    expect((await request("GET", "/api/v1/github", { userId: editor.id })).status).toBe(403);
+    expect((await request("POST", "/api/v1/github/check", { userId: editor.id })).status).toBe(403);
+    expect((await request("GET", "/api/v1/github", { userId: admin.id })).body).toEqual({
+      appId: null,
+      hasPrivateKey: false,
+      privateKeyFingerprint: null,
+    });
+    expect((await request("POST", "/api/v1/github/check", { userId: admin.id })).body).toMatchObject({
+      ok: false,
+      message: "Enter the App ID and the private key first",
+    });
+
+    const notRsa = "-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----\n";
+    const invalid = await request("PATCH", "/api/v1/github", {
+      userId: admin.id,
+      body: { appId: "123456", privateKey: notRsa },
+    });
+    expect(invalid.status).toBe(422);
+    expect(invalid.body.error.fields).toHaveProperty("privateKey");
+
+    const { privateKey } = testAppKey();
+    const saved = await request("PATCH", "/api/v1/github", {
+      userId: admin.id,
+      body: { appId: "123456", privateKey },
+    });
+    expect(saved.status).toBe(200);
+    expect(saved.body).toMatchObject({ appId: "123456", hasPrivateKey: true });
+    expect(saved.body.privateKeyFingerprint).toMatch(/^SHA256:[A-Za-z0-9+/]{43}=$/);
+    const body = privateKey.split("\n")[1]!;
+    expect(JSON.stringify(saved.body)).not.toContain(body);
+    expect(JSON.stringify((await request("GET", "/api/v1/github", { userId: admin.id })).body)).not.toContain(
+      body,
+    );
+    const entries = await getDb().select().from(auditLog);
+    expect(entries.map((entry) => entry.summary)).toEqual(["Changed the GitHub App: App ID, private key"]);
+    expect(JSON.stringify(entries)).not.toContain(body);
+
+    clearInstallationTokensForTests();
+    vi.stubGlobal("fetch", async (input: string | URL) => {
+      const url = String(input);
+      if (url === "https://api.github.com/app") return Response.json({ name: "Crew PO", slug: "crew-po" });
+      if (url === "https://api.github.com/app/installations?per_page=100") return Response.json([{ id: 7 }]);
+      if (url === "https://api.github.com/app/installations/7/access_tokens")
+        return Response.json({ token: "t", expires_at: new Date(Date.now() + 3_600_000).toISOString() });
+      if (url === "https://api.github.com/installation/repositories?per_page=100")
+        return Response.json({ total_count: 1, repositories: [{ full_name: "example-org/app" }] });
+      return new Response("{}", { status: 404 });
+    });
+    try {
+      const check = await request("POST", "/api/v1/github/check", { userId: admin.id });
+      expect(check.body).toMatchObject({
+        ok: true,
+        message: "GitHub accepts the App",
+        appName: "Crew PO",
+        repositories: ["example-org/app"],
+        truncated: false,
+      });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
+describe("product owner agents", () => {
+  it("need a repository and show its snapshot's status", async () => {
+    const admin = await createUser("admin");
+    const editor = await createUser("editor");
+    const missing = await request("POST", "/api/v1/agents", {
+      userId: admin.id,
+      body: agentInput({ name: "App PO", role: "product_owner" }),
+    });
+    expect(missing.status).toBe(422);
+    expect(missing.body.error.fields).toHaveProperty("githubRepository");
+    const wrong = await request("POST", "/api/v1/agents", {
+      userId: admin.id,
+      body: agentInput({ name: "App PO", role: "product_owner", githubRepository: "https://github.com/x/y" }),
+    });
+    expect(wrong.status).toBe(422);
+
+    const created = await request("POST", "/api/v1/agents", {
+      userId: admin.id,
+      body: agentInput({
+        name: "App PO",
+        role: "product_owner",
+        githubRepository: "example-org/app",
+        contextFiles: ["docs/VISION.md", "docs/"],
+      }),
+    });
+    expect(created.status).toBe(201);
+    expect(created.body).toMatchObject({
+      role: "product_owner",
+      githubRepository: "example-org/app",
+      contextFiles: ["docs/VISION.md", "docs/"],
+    });
+
+    clearSnapshotsForTests();
+    vi.stubGlobal("fetch", async () => new Response("{}", { status: 404 }));
+    try {
+      const status = await request("GET", `/api/v1/agents/${created.body.id}/repository`, {
+        userId: editor.id,
+      });
+      expect(status.status).toBe(200);
+      expect(status.body).toMatchObject({ repository: "example-org/app", commit: null });
+      expect(status.body.error).toContain("example-org/app was not found");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+
+    // Older clients that send no role create support agents, which keep no repository.
+    const {
+      role: _role,
+      githubRepository: _repository,
+      contextFiles: _files,
+      ...old
+    } = agentInput({
+      name: "Support",
+      githubRepository: "example-org/app",
+    });
+    const support = await request("POST", "/api/v1/agents", { userId: admin.id, body: old });
+    expect(support.status).toBe(201);
+    expect(support.body).toMatchObject({ role: "support", githubRepository: null });
+    const none = await request("GET", `/api/v1/agents/${support.body.id}/repository`, { userId: admin.id });
+    expect(none.status).toBe(409);
   });
 });
 

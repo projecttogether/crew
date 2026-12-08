@@ -31,6 +31,17 @@ const known = defineMessages({
     "Use an emoji name without colons, e.g. eyes": "Use an emoji name without colons, e.g. eyes",
     "A bot token starts with xoxb-": "A bot token starts with xoxb-",
     "An app-level token starts with xapp-": "An app-level token starts with xapp-",
+    "Use the repository as owner/name, e.g. example-org/example-app":
+      "Use the repository as owner/name, e.g. example-org/example-app",
+    "Use a path in the repository, e.g. docs/VISION.md or docs/":
+      "Use a path in the repository, e.g. docs/VISION.md or docs/",
+    "Enter the product's repository, e.g. example-org/example-app":
+      "Enter the product's repository, e.g. example-org/example-app",
+    "The App ID is a number, e.g. 123456": "The App ID is a number, e.g. 123456",
+    "Paste the whole private key file (.pem), from -----BEGIN to -----END":
+      "Paste the whole private key file (.pem), from -----BEGIN to -----END",
+    "The private key is not a GitHub App key. Paste the whole .pem file GitHub gave you.":
+      "The private key is not a GitHub App key. Paste the whole .pem file GitHub gave you.",
   },
   de: {
     "Use a Slack channel ID, e.g. C01ABCDEF": "Gib eine Slack-Kanal-ID ein, z. B. C01ABCDEF",
@@ -52,6 +63,17 @@ const known = defineMessages({
     "Use an emoji name without colons, e.g. eyes": "Emoji-Name ohne Doppelpunkte, z. B. eyes",
     "A bot token starts with xoxb-": "Ein Bot-Token beginnt mit xoxb-",
     "An app-level token starts with xapp-": "Ein App-Token beginnt mit xapp-",
+    "Use the repository as owner/name, e.g. example-org/example-app":
+      "Gib das Repository als Besitzer/Name an, z. B. example-org/example-app",
+    "Use a path in the repository, e.g. docs/VISION.md or docs/":
+      "Gib einen Pfad im Repository an, z. B. docs/VISION.md oder docs/",
+    "Enter the product's repository, e.g. example-org/example-app":
+      "Gib das Repository des Produkts ein, z. B. example-org/example-app",
+    "The App ID is a number, e.g. 123456": "Die App-ID ist eine Zahl, z. B. 123456",
+    "Paste the whole private key file (.pem), from -----BEGIN to -----END":
+      "Füge die ganze Datei mit dem privaten Schlüssel (.pem) ein, von -----BEGIN bis -----END",
+    "The private key is not a GitHub App key. Paste the whole .pem file GitHub gave you.":
+      "Der private Schlüssel ist kein Schlüssel einer GitHub App. Füge die ganze .pem-Datei ein, die GitHub dir gegeben hat.",
   },
 });
 

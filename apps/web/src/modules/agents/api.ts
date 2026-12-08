@@ -12,6 +12,7 @@ import type {
   TestRunList,
   TestSchedule,
 } from "@crew/shared/api/agents";
+import type { RepositoryStatus } from "@crew/shared/api/github";
 import { api } from "@/lib/api";
 import { slackKeys } from "@/modules/slack/api";
 import { providerKeys } from "@/modules/providers/api";
@@ -24,6 +25,7 @@ export const agentKeys = {
   tests: (id: string) => ["agents", "tests", id] as const,
   runs: (id: string) => ["agents", "test-runs", id] as const,
   run: (id: string, runId: string) => ["agents", "test-runs", id, runId] as const,
+  repository: (id: string) => ["agents", "repository", id] as const,
 };
 
 export function useAgents() {
@@ -40,6 +42,17 @@ export const agentQuery = (id: string) => ({
 
 export function useAgent(id: string) {
   return useQuery(agentQuery(id));
+}
+
+/** A Product Owner's repository as the server reads it (the first call may download it). */
+export function useAgentRepository(id: string, enabled: boolean) {
+  return useQuery({
+    queryKey: agentKeys.repository(id),
+    queryFn: () => api.get<RepositoryStatus>(`/agents/${id}/repository`),
+    enabled,
+    staleTime: 60_000,
+    retry: false,
+  });
 }
 
 /** Agents change channel assignments, provider and knowledge source usage counts, and the setup status. */

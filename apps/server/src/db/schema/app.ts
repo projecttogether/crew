@@ -11,7 +11,7 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
-import { DEFAULT_HEADLINE_MESSAGE, type TestRunItem } from "@crew/shared/api/agents";
+import { DEFAULT_CONTEXT_FILES, DEFAULT_HEADLINE_MESSAGE, type TestRunItem } from "@crew/shared/api/agents";
 import type { SearchApiConfig } from "@crew/shared/api/knowledge";
 import { users } from "./auth";
 
@@ -47,6 +47,8 @@ export const agents = pgTable("agents", {
   id: uuid("id").primaryKey().defaultRandom(),
   name: text("name").notNull(),
   enabled: boolean("enabled").notNull().default(false),
+  /** AgentRole */
+  role: text("role").notNull().default("support"),
   instructions: text("instructions").notNull().default(""),
   providerId: uuid("provider_id").references(() => providers.id, { onDelete: "restrict" }),
   model: text("model").notNull().default(""),
@@ -67,6 +69,10 @@ export const agents = pgTable("agents", {
   readImages: boolean("read_images").notNull().default(true),
   /** TestSchedule: how often the bot runs the saved tests by itself. */
   testSchedule: text("test_schedule").notNull().default("off"),
+  /** Product Owner: the product's repository, `owner/name`. */
+  githubRepository: text("github_repository"),
+  /** Product Owner: files and folders of the repository that go into every prompt. */
+  contextFiles: text("context_files").array().notNull().default(DEFAULT_CONTEXT_FILES),
   version: integer("version").notNull().default(1),
   ...timestamps,
 });
@@ -230,7 +236,7 @@ export const exchanges = pgTable(
   ],
 );
 
-/** Key-value settings: `app` (AppSettings) and `slack` (tokens and workspace details). */
+/** Key-value settings: `app` (AppSettings), `slack` (tokens and workspace details) and `github` (the GitHub App). */
 export const settings = pgTable("settings", {
   key: text("key").primaryKey(),
   value: jsonb("value").$type<Record<string, unknown>>().notNull(),

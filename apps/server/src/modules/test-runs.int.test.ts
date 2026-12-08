@@ -49,6 +49,9 @@ beforeEach(async () => {
       }
       return { text: JSON.stringify(await answer()), inputTokens: 20, outputTokens: 2, refused: false };
     },
+    async chatTools() {
+      throw new Error("no tool calls in this test");
+    },
     async listModels() {
       return [];
     },
@@ -86,6 +89,9 @@ function agentInput(overrides: Partial<AgentInput> = {}): AgentInput {
     readImages: false,
     channels: [],
     knowledgeSourceIds: [],
+    role: "support",
+    githubRepository: null,
+    contextFiles: [],
     ...overrides,
   };
 }

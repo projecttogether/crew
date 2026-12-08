@@ -21,14 +21,17 @@ export type Reply = {
  * posts nothing for an error (saved tests).
  */
 export function replyFor(
-  result: Pick<PipelineResult, "outcome" | "answer" | "sources" | "citedRefs">,
+  result: Pick<PipelineResult, "outcome" | "answer" | "sources" | "citedRefs" | "dataTexts">,
   agent: Pick<AgentRuntime, "instructions" | "noAnswerMode" | "escalationMessage" | "headlineMessage">,
   errorMessage: string | null,
 ): Reply | null {
   switch (result.outcome) {
     case "answered": {
       const cited = result.sources.filter((source) => result.citedRefs.includes(source.ref));
-      const answer = markdownToMrkdwn(result.answer ?? "", linkableUrls(result.sources, agent.instructions));
+      const answer = markdownToMrkdwn(
+        result.answer ?? "",
+        linkableUrls(result.sources, agent.instructions, result.dataTexts ?? []),
+      );
       return {
         text: [answer, sourcesLine(cited, linkedPages(answer))].filter(Boolean).join("\n\n"),
         autoLinkUrls: false,
@@ -56,10 +59,18 @@ function urlsIn(text: string): string[] {
   );
 }
 
-/** The URLs an answer may link to: the passages' own, and those in their texts and in the instructions. */
-function linkableUrls(sources: { url: string | null; text: string }[], instructions: string): string[] {
+/**
+ * The URLs an answer may link to: the passages' own (a Product Owner's file
+ * and issue refs too), those in their texts, in the other data the model got
+ * (context files, tool results) and in the instructions.
+ */
+function linkableUrls(
+  sources: { url: string | null; text: string }[],
+  instructions: string,
+  dataTexts: string[],
+): string[] {
   const urls = sources.flatMap((source) => [...(source.url ? [source.url] : []), ...urlsIn(source.text)]);
-  return [...urls, ...urlsIn(instructions)];
+  return [...urls, ...dataTexts.flatMap(urlsIn), ...urlsIn(instructions)];
 }
 
 /** A URL's page, for comparing: without its `#section` and the trailing slashes of its path. */

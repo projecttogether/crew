@@ -39,7 +39,7 @@ status are tables.
         ▼                                             ┌──────────────┐
    PostgreSQL ──── agents, providers, sources ──────▶ │  bot process │──▶ model providers
         ▲          (LISTEN, and every minute)         │              │──▶ knowledge search APIs
-        └──── exchanges, heartbeat ◀──────────────────└──────────────┘
+        └──── exchanges, heartbeat ◀──────────────────└──────────────┘──▶ GitHub (Product Owners)
 ```
 
 ## A message, step by step
@@ -86,8 +86,54 @@ status are tables.
 8. **Update the exchange** with outcome, sources, model and tokens before
    posting (step 7), and with the reply's timestamp and the timing after it.
 
-The test console, saved tests and `cli tests run` run steps 4 to 7 through
-the same code (`runPipeline`, then `replyFor`), without Slack.
+Steps 4 to 6 are a support agent's; a Product Owner works differently
+([below](#product-owner-agents)). The test console, saved tests and
+`cli tests run` run steps 4 to 7 through the same code (`runPipeline`, then
+`replyFor`), without Slack.
+
+## Product Owner agents
+
+An agent's role (`support` or `product_owner`) decides what `runPipeline`
+does. A Product Owner knows one product from its GitHub repository:
+
+- **When it answers:** only when someone mentions the bot, top-level or in a
+  thread (step 2). Its reply mode, follow-up and headline settings are
+  ignored; it never stays silent on purpose. Outcomes are `answered`,
+  `no_answer` (escalation message or silence, as for support agents) and
+  `error`.
+- **Snapshot** (`github/snapshot.ts`): the newest commit of the default
+  branch, downloaded as a tarball (`redirect: manual`; the download URL is
+  fetched without the token) and unpacked in memory. Only text files are
+  kept: UTF-8 without NUL bytes, at most 512 KB each and 40 MB in all;
+  `.git/`, `node_modules/`, `dist/`, `build/`, `vendor/` and lock files are
+  left out. Each process keeps one snapshot per repository and checks for a
+  new commit at most every 10 minutes, one check per repository at a time; a
+  failed refresh keeps the last good snapshot. The bot refreshes the enabled
+  Product Owners' snapshots every 10 minutes in the background.
+- **Access** (`github/app-auth.ts`): with the GitHub App set up (Admin ›
+  GitHub), an installation token for that one repository, with `contents:
+read` and `issues: read`, cached until 5 minutes before it expires.
+  Without the App, or when the App is not installed on the repository,
+  public repositories are read anonymously (GitHub's limit is 60 requests
+  per hour per address).
+- **Prompt:** the agent's instructions, its context files (default
+  `docs/VISION.md` and `CONTEXT.md`; a path ending in `/` is a folder),
+  about 60,000 characters in all with a note where they were cut, the
+  passages of its knowledge sources if it has any (the message is the
+  query), and the conversation.
+- **Tools** (`agent/repo-tools.ts`, `agent/tool-loop.ts`): read-only and
+  limited to the agent's own repository: `list_files`, `search_code`,
+  `read_file` (at most 400 lines or 40,000 characters, numbered) and
+  `search_issues`. Paths that are absolute, contain `..` or are not in the
+  snapshot are refused. The loop runs until the model calls `final_answer`,
+  with at most 12 tool calls and 150 seconds; then a last request offers
+  only `final_answer`. The fallback model takes over as for support agents.
+- **Links:** every file range read gets a ref (`F1`, `F2`, …), every issue
+  found one (`I12` for issue #12). The posted links come from the cited
+  refs: permalinks to the lines at the snapshot's commit
+  (`https://github.com/{owner}/{repo}/blob/{sha}/{path}#L{a}-L{b}`) and
+  issue URLs. Links in the answer stay links only when their URL appears in
+  the files or issues the agent read, or in its instructions.
 
 A run of all saved tests (`modules/test-runs.ts`) gets its `test_runs` row
 first; four tests run at a time, each finished one adds to the row's counts,
@@ -108,14 +154,18 @@ next due time.
 
 ## Models
 
-`llm/` has two adapters behind one interface (`LlmClient.chatJson`): the
+`llm/` has two adapters behind one interface (`LlmClient.chatJson`, and
+`chatTools` for Product Owners' tool calls): the
 Anthropic SDK for Anthropic, and OpenAI's chat completions for OpenAI,
 Mistral AI and every OpenAI-compatible API. Both steps ask for a JSON object
 with a hand-written schema (strict structured output); an API that rejects
 structured output gets JSON mode, then a plain prompt. Replies are validated
 with zod; an invalid reply gets one correction round. When the main model
 fails or refuses, the agent's fallback model takes over for the rest of the
-message.
+message (`agent/model-caller.ts`). Tool calls use Anthropic's `tool_use` and
+OpenAI's `tools`; an OpenAI-compatible API that rejects a required or named
+tool choice gets `auto`, and the loop asks again for `final_answer` when the
+model answers in text.
 
 ## Configuration changes
 
@@ -135,7 +185,9 @@ When the Slack tokens change, it reconnects.
   (shown on the admin interface's overview) and, while healthy, touches
   `BOT_HEARTBEAT_FILE` for the container health check.
 - **Bounded waits:** model calls time out after 60 seconds with one retry,
-  searches after 20 seconds, Slack calls after 20 seconds.
+  searches after 20 seconds, Slack calls after 20 seconds, GitHub API calls
+  after 20 seconds and repository downloads after 60 seconds; a background
+  refresh of a snapshot stops after 3 minutes.
 - **Visible failures:** errors become a reply ("can't answer right now"), an
   alert in the alert channel (once per agent and error per 15 minutes), an
   error-level log line (and an error report when `SENTRY_DSN` is set), and
@@ -172,9 +224,10 @@ Messages older than 15 minutes get no late answer (step 2).
 
 ## Data and privacy
 
-- **Credentials** (API keys, Slack tokens, search secrets) are encrypted with
-  AES-256-GCM and `ENCRYPTION_KEY`. The API never returns them; it shows the
-  last four characters.
+- **Credentials** (API keys, Slack tokens, search secrets, the GitHub App's
+  private key) are encrypted with AES-256-GCM and `ENCRYPTION_KEY`. The API
+  never returns them; it shows the last four characters (the key: its
+  SHA-256 fingerprint, as GitHub shows it).
 - **Message texts** (question, answer, reason, search queries) are removed
   after the retention period (`retentionDays`, default 90; 0 stores none).
   Outcome, sources, model, timings and tokens stay for a year.
@@ -182,11 +235,22 @@ Messages older than 15 minutes get no late answer (step 2).
   answers, until the agent is deleted.
 - **Logs and error reports** carry identifiers, never message texts or keys.
 - **Model providers** receive the question, the thread and the passages
-  found. Choose providers your organization allows for that data.
+  found; for Product Owners also the repository's files and issues the agent
+  reads. Choose providers your organization allows for that data.
 - **Prompt injection:** retrieved passages and Slack messages are marked as
-  data. They can still influence search queries and answers. The model
-  cannot choose a search destination or run other tools. Limit each
-  source to material its Slack audience may read.
+  data. They can still influence search queries and answers. A support
+  agent's model cannot choose a search destination or run other tools.
+  Limit each source to material its Slack audience may read.
+- **Prompt injection, Product Owners:** a repository's files and issues are
+  written by whoever can push or open issues, and the tools' results are
+  marked as data, but they can still steer the answer: what the agent
+  reads, says and links. The tools only read, and only the agent's own
+  repository (an installation token scoped to it; issue searches are
+  limited to it), so injected text cannot write anywhere or reach other
+  repositories; links still come only from what the agent read. Anyone who
+  can mention the bot in the agent's channels can read, through it, what
+  the repository holds: give a Product Owner only channels whose members
+  may read the repository, and keep secrets out of repositories.
 
 ## Sign-in and roles
 

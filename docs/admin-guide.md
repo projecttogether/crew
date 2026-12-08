@@ -4,17 +4,17 @@ How to set up and run agents in the admin interface. The overview page shows
 the bot's state, the setup steps still open, the last 24 hours and recent
 errors.
 
-Providers, knowledge sources, Slack, agents and the settings can also be set
+Providers, knowledge sources, Slack, GitHub, agents and the settings can also be set
 on the server, without a browser
 ([Settings from the command line](deployment.md#settings-from-the-command-line)).
 The audit log shows those changes with the actor `operator` and the command.
 
 ## Roles
 
-| Role   | Can                                                                                                   |
-| ------ | ----------------------------------------------------------------------------------------------------- |
-| Admin  | Everything: Slack, providers and API keys, knowledge sources, agents, users, settings, the audit log. |
-| Editor | Agents (instructions, channels, models, knowledge), the test console and tests, the conversation log. |
+| Role   | Can                                                                                                           |
+| ------ | ------------------------------------------------------------------------------------------------------------- |
+| Admin  | Everything: Slack, GitHub, providers and API keys, knowledge sources, agents, users, settings, the audit log. |
+| Editor | Agents (instructions, channels, models, knowledge), the test console and tests, the conversation log.         |
 
 Add people on the **Users** page by email address; they sign in with the
 organization's sign-in provider. Deactivating someone ends their sessions.
@@ -66,10 +66,47 @@ On the **Knowledge sources** page, add the search API the agents should use
 and test it with a query. [Knowledge sources](knowledge-sources.md)
 describes the request, authentication and response mapping.
 
-## 4. Create an agent
+## 4. Connect GitHub (for Product Owners)
+
+Product Owner agents read their product's GitHub repository. Public
+repositories work without this step (anonymously, within GitHub's limit of 60
+requests per hour per server address). For private repositories, and for a
+higher limit, connect a GitHub App on the **GitHub** page:
+
+1. On GitHub, open the settings of the organization that owns the
+   repositories → **Developer settings → GitHub Apps → New GitHub App**.
+   Give it a name and a homepage URL (any page, for example the admin
+   interface's address), and turn off **Webhook → Active**.
+2. Under **Repository permissions**, set **Contents: Read-only**, **Issues:
+   Read and write** and **Metadata: Read-only**. Crew only reads for now;
+   write access to issues is for issue drafts in a later version. Under
+   **Where can this GitHub App be installed?**, choose **Only on this
+   account**, then **Create GitHub App**.
+3. On the App's page, note the **App ID**. Under **Private keys**, choose
+   **Generate a private key**; GitHub downloads a `.pem` file.
+4. **Install App** → the organization → **Only select repositories** → the
+   products' repositories.
+5. On the **GitHub** page, enter the App ID, paste the whole `.pem` file,
+   save, and **Check**: it lists the repositories the App can read.
+
+The key is stored encrypted; the page shows only its fingerprint
+(`SHA256:…`), as GitHub lists it under **Private keys**, so you can tell
+which key is in use. To change keys, generate a new one on GitHub, paste it
+here, then delete the old one on GitHub. A repository the App is not
+installed on is read anonymously if it is public.
+
+Editors can point a Product Owner agent at any repository the App is
+installed on, read it in the test console and answer from it in their
+agent's channels. Install the App only on repositories that editors and
+those channels may read.
+
+## 5. Create an agent
 
 On the **Agents** page:
 
+- **Role:** **Support** answers questions in its channels from its
+  knowledge sources (everything below). **Product Owner** knows one product
+  from its GitHub repository ([below](#product-owner-agents)).
 - **Instructions:** what the agent helps with, what it leaves to people, its
   tone, and anything it should always say. They are part of every prompt.
   Name the language of the knowledge base if it differs from the questions
@@ -101,7 +138,36 @@ On the **Agents** page:
 
 A new agent starts disabled. Enable it once the test console answers well.
 
-## 5. Test
+### Product Owner agents
+
+A Product Owner answers questions about one product: what it does, why,
+where something is in the code, what is planned and which issues exist. Set
+up:
+
+- **Repository:** `owner/name`, for example `example-org/example-app`. The
+  agent reads the default branch's newest commit. Below the field, a saved
+  agent shows the commit it read, how many text files it holds, and whether
+  it reads through the GitHub App or anonymously, or why it can't read the
+  repository.
+- **Context files:** files the agent always reads, one path per line
+  (default `docs/VISION.md` and `CONTEXT.md`; a path ending in `/` means
+  every text file in that folder), about 60,000 characters in all. Put the
+  product's vision, its users and its vocabulary there. Other files and the
+  issues it reads when a question needs them, with read-only tools: list,
+  search and read files, and search issues.
+- **Knowledge sources** are optional; the agent searches them with the
+  message itself.
+- **Instructions, model, channels, escalation message, name and icon** work
+  as for support agents.
+
+A Product Owner answers only when someone mentions the bot, in a channel or
+in a thread; the reply, follow-up and headline options don't apply. Its
+answer links to the lines of the files it cites, at the commit it read, and
+to the issues it cites. Anyone who can mention it in its channels can learn
+what the repository holds through it: give it only channels whose members
+may read the repository.
+
+## 6. Test
 
 The **Test** tab of an agent has a console: ask a question (optionally with
 earlier thread messages, as a mention, or with screenshots) and see whether
