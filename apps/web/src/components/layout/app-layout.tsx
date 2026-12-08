@@ -43,7 +43,7 @@ function useRecordName(pathname: string, admin: boolean): string | undefined {
   return undefined;
 }
 
-/** The signed-in application frame: the AppFrame with the support agent's navigation. */
+/** The signed-in application frame: the AppFrame with Crew's navigation. */
 export function AppLayout() {
   const me = useMe();
   const m = useT(messages);

@@ -1,6 +1,6 @@
 # Adds a PostgreSQL 18 next to the application:
 #   docker compose -f compose.yaml -f compose.postgres.yaml up -d
-# Set DATABASE_URL=postgres://support_agent:<POSTGRES_PASSWORD>@postgres:5432/support_agent in .env.
+# Set DATABASE_URL=postgres://crew:<POSTGRES_PASSWORD>@postgres:5432/crew in .env.
 # The database lives in the volume `postgres`; back it up (docs/deployment.md, Backups).
 
 services:
@@ -8,13 +8,13 @@ services:
     image: postgres:18
     restart: unless-stopped
     environment:
-      POSTGRES_USER: support_agent
+      POSTGRES_USER: crew
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
-      POSTGRES_DB: support_agent
+      POSTGRES_DB: crew
     volumes:
       - postgres:/var/lib/postgresql
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U support_agent -d support_agent"]
+      test: ["CMD-SHELL", "pg_isready -U crew -d crew"]
       interval: 5s
       timeout: 3s
       retries: 20

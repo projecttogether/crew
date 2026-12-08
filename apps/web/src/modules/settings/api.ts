@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { AppSettings } from "@support-agent/shared/api/settings";
+import type { AppSettings } from "@crew/shared/api/settings";
 import { api } from "@/lib/api";
 
 export function useSettings() {

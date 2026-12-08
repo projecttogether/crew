@@ -1,5 +1,5 @@
 import { LogLevel, WebClient, type Logger } from "@slack/web-api";
-import { OPTIONAL_BOT_SCOPES, REQUIRED_BOT_SCOPES } from "@support-agent/shared/api/slack";
+import { OPTIONAL_BOT_SCOPES, REQUIRED_BOT_SCOPES } from "@crew/shared/api/slack";
 import { getDb } from "../db/client";
 import { decryptSecret } from "../core/crypto";
 import { getStoredSlack } from "../core/settings";

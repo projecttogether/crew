@@ -32,7 +32,7 @@ RUN --mount=type=secret,id=sentry_auth_token,env=SENTRY_AUTH_TOKEN \
     fi
 
 FROM base AS prod-deps
-RUN npm ci --omit=dev --workspace @support-agent/server --include-workspace-root=false --no-audit --no-fund
+RUN npm ci --omit=dev --workspace @crew/server --include-workspace-root=false --no-audit --no-fund
 
 FROM node:26.13.1-bookworm-slim AS runtime
 ENV NODE_ENV=production \

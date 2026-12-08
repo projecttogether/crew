@@ -1,4 +1,4 @@
-import type { ProviderKind } from "@support-agent/shared/api/providers";
+import type { ProviderKind } from "@crew/shared/api/providers";
 
 export type ImageInput = { mediaType: "image/png" | "image/jpeg" | "image/gif" | "image/webp"; data: string };
 

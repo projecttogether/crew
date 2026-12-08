@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Support Agent is ProjectTogether's open-source Slack support bot: agents answer
+Crew is ProjectTogether's open-source app for AI agents in Slack: agents answer
 questions in Slack channels from knowledge sources (HTTP search APIs), with
 links to the sources. Admins configure providers, knowledge sources, Slack and
 agents in a web admin interface. User documentation is in `docs/`;
@@ -21,7 +21,7 @@ npm workspaces, Node.js 26, strict TypeScript.
   frame, the page layout, the sign-in page and the theme with
   ProjectTogether's colors (`styles.css`); `src/components/brand.tsx` the app
   icon and ProjectTogether's logo.
-- `packages/shared` (`@support-agent/shared/*`): zod schemas of the API
+- `packages/shared` (`@crew/shared/*`): zod schemas of the API
   (`api/*.ts`), roles, error report redaction. Both apps use them.
 
 One Docker image runs every process: `APP_ROLE` = `all | web | bot | migrate`;

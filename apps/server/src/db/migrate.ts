@@ -13,14 +13,12 @@ export function migrationsFolder(): string {
 export async function runMigrations() {
   const client = await getPool().connect();
   try {
-    await client.query("select pg_advisory_lock(hashtext('support_agent.migrations'))");
+    await client.query("select pg_advisory_lock(hashtext('crew.migrations'))");
     logger.info({ folder: migrationsFolder() }, "applying database migrations");
     await migrate(getDb(), { migrationsFolder: migrationsFolder() });
     logger.info("database migrations applied");
   } finally {
-    await client
-      .query("select pg_advisory_unlock(hashtext('support_agent.migrations'))")
-      .catch(() => undefined);
+    await client.query("select pg_advisory_unlock(hashtext('crew.migrations'))").catch(() => undefined);
     client.release();
   }
 }

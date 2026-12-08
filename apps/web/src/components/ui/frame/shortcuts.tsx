@@ -13,8 +13,8 @@ export type GoTarget = { key: string; label: string; href: string };
 /** How long G waits for its second key. */
 export const GO_WAIT_MS = 1500;
 
-const SHORTCUTS_KEY = "support-agent.shortcuts";
-const SHORTCUTS_EVENT = "support-agent:shortcuts";
+const SHORTCUTS_KEY = "crew.shortcuts";
+const SHORTCUTS_EVENT = "crew:shortcuts";
 let unsavedShortcuts = true;
 
 function readShortcuts(): boolean {

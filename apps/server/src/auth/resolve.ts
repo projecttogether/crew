@@ -1,5 +1,5 @@
 import { and, eq, gt } from "drizzle-orm";
-import { roleSchema } from "@support-agent/shared/roles";
+import { roleSchema } from "@crew/shared/roles";
 import type { Db } from "../db/client";
 import { sessions, users } from "../db/schema";
 import { auth } from "./auth";

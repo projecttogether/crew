@@ -8,7 +8,7 @@ import {
   type SlackCheckResult,
   type SlackSettings,
   type SlackSettingsUpdate,
-} from "@support-agent/shared/api/slack";
+} from "@crew/shared/api/slack";
 import { CheckResultAlert } from "@/components/check-result";
 import { CopyButton } from "@/components/ui/copy-button";
 import { Page, PageHeader } from "@/components/ui/page";

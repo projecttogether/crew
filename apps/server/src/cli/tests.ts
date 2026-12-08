@@ -4,7 +4,7 @@ import {
   testScheduleSchema,
   type TestCase,
   type TestExpectation,
-} from "@support-agent/shared/api/agents";
+} from "@crew/shared/api/agents";
 import { pageOf } from "../agent/reply";
 import { operator } from "../auth/principal";
 import { getDb } from "../db/client";

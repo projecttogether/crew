@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
-import { DEFAULT_APP_SETTINGS } from "@support-agent/shared/api/settings";
+import { DEFAULT_APP_SETTINGS } from "@crew/shared/api/settings";
 import { getDb } from "../db/client";
 import { agents, exchanges } from "../db/schema";
 import { resetDatabase } from "../test/helpers";

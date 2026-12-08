@@ -1,4 +1,4 @@
-import type { Role } from "@support-agent/shared/roles";
+import type { Role } from "@crew/shared/roles";
 
 /** The signed-in person of a request. */
 export type UserPrincipal = {

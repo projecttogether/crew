@@ -1,4 +1,4 @@
-import { NO_DATA_COLLECTION, redactErrorReport } from "@support-agent/shared/error-reports";
+import { NO_DATA_COLLECTION, redactErrorReport } from "@crew/shared/error-reports";
 
 /**
  * Reports of web app errors to Sentry, only when the server sets SENTRY_DSN:
@@ -12,9 +12,7 @@ let report: ((error: unknown) => void) | undefined;
 let pending: unknown[] | undefined;
 
 function readSettings(): Settings | undefined {
-  const content = document.querySelector<HTMLMetaElement>(
-    'meta[name="support-agent-error-reporting"]',
-  )?.content;
+  const content = document.querySelector<HTMLMetaElement>('meta[name="crew-error-reporting"]')?.content;
   if (!content) return undefined;
   try {
     return JSON.parse(content) as Settings;

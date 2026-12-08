@@ -5,7 +5,7 @@ import type {
   SlackCheckResult,
   SlackSettings,
   SlackSettingsUpdate,
-} from "@support-agent/shared/api/slack";
+} from "@crew/shared/api/slack";
 import { api, ApiError } from "@/lib/api";
 
 export const slackKeys = {

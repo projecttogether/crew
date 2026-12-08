@@ -1,7 +1,7 @@
 import { useId, useMemo, useState } from "react";
 import { AlertTriangle, Check, Hash, Lock, Plus, X } from "lucide-react";
-import { slackChannelIdSchema } from "@support-agent/shared/api/agents";
-import type { SlackChannel } from "@support-agent/shared/api/slack";
+import { slackChannelIdSchema } from "@crew/shared/api/agents";
+import type { SlackChannel } from "@crew/shared/api/slack";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {

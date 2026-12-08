@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { DEFAULT_SEARCH_API_CONFIG, type SearchApiConfig } from "@support-agent/shared/api/knowledge";
+import { DEFAULT_SEARCH_API_CONFIG, type SearchApiConfig } from "@crew/shared/api/knowledge";
 import { clearTokenCacheForTests, mapResults, renderBody, searchSource, SearchError } from "./search-api";
 
 const PT_STYLE: SearchApiConfig = {
@@ -7,7 +7,7 @@ const PT_STYLE: SearchApiConfig = {
   url: "https://memory.example.org/v1/memory/search",
   auth: "oauth2_client_credentials",
   tokenUrl: "https://login.example.org/token",
-  clientId: "support-agent",
+  clientId: "crew",
   scope: "memory:read",
   bodyTemplate: JSON.stringify({
     query: "{{query}}",
@@ -100,7 +100,7 @@ describe("searchSource", () => {
     const form = new URLSearchParams(String(tokenRequest[1]!.body));
     expect(Object.fromEntries(form)).toEqual({
       grant_type: "client_credentials",
-      client_id: "support-agent",
+      client_id: "crew",
       client_secret: "client-secret",
       scope: "memory:read",
     });

@@ -3,15 +3,15 @@ import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Agent, AgentTest, TestRun, TestRunDetail } from "@support-agent/shared/api/agents";
-import type { Exchange } from "@support-agent/shared/api/exchanges";
-import type { KnowledgeSource } from "@support-agent/shared/api/knowledge";
-import type { Provider } from "@support-agent/shared/api/providers";
-import type { SlackSettings } from "@support-agent/shared/api/slack";
-import type { Status } from "@support-agent/shared/api/status";
-import type { Me, User } from "@support-agent/shared/api/users";
-import { DEFAULT_APP_SETTINGS } from "@support-agent/shared/api/settings";
-import { DEFAULT_SEARCH_API_CONFIG } from "@support-agent/shared/api/knowledge";
+import type { Agent, AgentTest, TestRun, TestRunDetail } from "@crew/shared/api/agents";
+import type { Exchange } from "@crew/shared/api/exchanges";
+import type { KnowledgeSource } from "@crew/shared/api/knowledge";
+import type { Provider } from "@crew/shared/api/providers";
+import type { SlackSettings } from "@crew/shared/api/slack";
+import type { Status } from "@crew/shared/api/status";
+import type { Me, User } from "@crew/shared/api/users";
+import { DEFAULT_APP_SETTINGS } from "@crew/shared/api/settings";
+import { DEFAULT_SEARCH_API_CONFIG } from "@crew/shared/api/knowledge";
 import { ThemeProvider } from "@/lib/theme";
 import { createAppRouter } from "@/router";
 
@@ -453,7 +453,7 @@ describe("pages", () => {
   });
 
   it("keeps a language stored in this browser, also for the frame", async () => {
-    localStorage.setItem("support-agent.locale", "de");
+    localStorage.setItem("crew.locale", "de");
     try {
       renderAt("/");
       expect(await screen.findByRole("heading", { level: 1, name: "Übersicht" })).toBeInTheDocument();
@@ -462,7 +462,7 @@ describe("pages", () => {
       expect(screen.getByRole("button", { name: "Seitenleiste ein- oder ausblenden" })).toBeInTheDocument();
       expect(document.documentElement.lang).toBe("de");
     } finally {
-      localStorage.removeItem("support-agent.locale");
+      localStorage.removeItem("crew.locale");
     }
   });
 
@@ -501,7 +501,7 @@ describe("pages", () => {
       screen.getAllByText(/Example Support is open source, made by ProjectTogether\./).length,
     ).toBeGreaterThan(0);
     for (const link of screen.getAllByRole("link", { name: /Source code/ })) {
-      expect(link).toHaveAttribute("href", "https://github.com/projecttogether/support-agent");
+      expect(link).toHaveAttribute("href", "https://github.com/projecttogether/crew");
     }
   });
 

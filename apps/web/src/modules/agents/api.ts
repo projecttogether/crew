@@ -11,7 +11,7 @@ import type {
   TestRunDetail,
   TestRunList,
   TestSchedule,
-} from "@support-agent/shared/api/agents";
+} from "@crew/shared/api/agents";
 import { api } from "@/lib/api";
 import { slackKeys } from "@/modules/slack/api";
 import { providerKeys } from "@/modules/providers/api";

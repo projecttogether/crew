@@ -1,11 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { CheckResult } from "@support-agent/shared/api/common";
-import type {
-  Provider,
-  ProviderCreate,
-  ProviderModels,
-  ProviderUpdate,
-} from "@support-agent/shared/api/providers";
+import type { CheckResult } from "@crew/shared/api/common";
+import type { Provider, ProviderCreate, ProviderModels, ProviderUpdate } from "@crew/shared/api/providers";
 import { api } from "@/lib/api";
 
 export const providerKeys = {

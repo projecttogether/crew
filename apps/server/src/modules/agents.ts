@@ -15,7 +15,7 @@ import {
   type PreviewResult,
   type ReplyMode,
   type TestCase,
-} from "@support-agent/shared/api/agents";
+} from "@crew/shared/api/agents";
 import { getDb, type DbOrTx, type Tx } from "../db/client";
 import {
   agentChannels,

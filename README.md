@@ -1,6 +1,6 @@
-# Support Agent
+# Crew
 
-ProjectTogether's open-source support agent for Slack. People ask questions
+ProjectTogether's open-source AI agents for Slack. People ask questions
 in a support channel; the agent searches your knowledge base and answers in
 the thread, with links to the pages it used. When it doesn't know, it says
 who to ask instead, or stays silent and lets a person answer.
@@ -72,7 +72,7 @@ npm run dev
 ```
 
 Open http://localhost:5173 and sign in as `ada@example.org` (password
-`support-agent-dev`). The bot stays idle until a Slack app is connected on
+`crew-dev`). The bot stays idle until a Slack app is connected on
 the **Slack** page.
 
 ## License

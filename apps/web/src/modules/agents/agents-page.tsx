@@ -1,6 +1,6 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import { Bot, Plus } from "lucide-react";
-import type { Agent } from "@support-agent/shared/api/agents";
+import type { Agent } from "@crew/shared/api/agents";
 import { Page, PageHeader } from "@/components/ui/page";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/states";
 import { EnabledBadge } from "@/components/status-badges";

@@ -9,7 +9,7 @@ import {
   type AgentInput,
   type AgentTest,
   type AgentTestInput,
-} from "@support-agent/shared/api/agents";
+} from "@crew/shared/api/agents";
 import { Page, PageHeader } from "@/components/ui/page";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { ErrorState, LoadingState } from "@/components/ui/states";

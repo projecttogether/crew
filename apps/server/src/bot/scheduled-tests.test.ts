@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { TestRun, TestRunItem } from "@support-agent/shared/api/agents";
+import type { TestRun, TestRunItem } from "@crew/shared/api/agents";
 import { isDue, nextMonth, scheduledRunText } from "./scheduled-tests";
 
 describe("isDue", () => {

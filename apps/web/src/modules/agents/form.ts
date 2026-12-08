@@ -7,7 +7,7 @@ import {
   type AgentInput,
   type NoAnswerMode,
   type ReplyMode,
-} from "@support-agent/shared/api/agents";
+} from "@crew/shared/api/agents";
 
 /** The agent form: text fields stay strings; the schema turns blanks into null. */
 export type AgentFormValues = {

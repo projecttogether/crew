@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { SearchApiConfig, SearchResult } from "@support-agent/shared/api/knowledge";
+import type { SearchApiConfig, SearchResult } from "@crew/shared/api/knowledge";
 import { readLimited } from "../core/read-limited";
 
 /** A knowledge source as the bot uses it: config plus the decrypted secret. */

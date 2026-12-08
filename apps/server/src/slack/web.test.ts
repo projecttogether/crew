@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { OPTIONAL_BOT_SCOPES, REQUIRED_BOT_SCOPES } from "@support-agent/shared/api/slack";
+import { OPTIONAL_BOT_SCOPES, REQUIRED_BOT_SCOPES } from "@crew/shared/api/slack";
 import { logger } from "../logger";
 import { checkSlackTokens, slackLogger } from "./web";
 

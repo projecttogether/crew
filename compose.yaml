@@ -6,20 +6,20 @@
 #
 #   docker compose up -d --pull always
 #
-# SUPPORT_AGENT_IMAGE_TAG in .env selects the image of
-# ghcr.io/projecttogether/support-agent: latest (the newest commit on main, the
+# CREW_IMAGE_TAG in .env selects the image of
+# ghcr.io/projecttogether/crew: latest (the newest commit on main, the
 # default) or sha-<commit> for one build. To upgrade, run the same command
 # again: it pulls the newer image.
 #
 # Without a PostgreSQL of your own, add compose.postgres.yaml
 # (COMPOSE_FILE=compose.yaml:compose.postgres.yaml in .env).
 #
-# `web` listens on 127.0.0.1:3000 (SUPPORT_AGENT_PORT changes the host port),
+# `web` listens on 127.0.0.1:3000 (CREW_PORT changes the host port),
 # for a reverse proxy on the same server, such as Caddy, that terminates
 # HTTPS; set APP_URL to its public https URL. The bot needs no public
 # address: it connects to Slack. Back up the database.
 
-x-image: &image ghcr.io/projecttogether/support-agent:${SUPPORT_AGENT_IMAGE_TAG:-latest}
+x-image: &image ghcr.io/projecttogether/crew:${CREW_IMAGE_TAG:-latest}
 
 # Every variable in .env reaches the containers (docs/configuration.md); the
 # required ones are checked here so a missing value stops the start.
@@ -55,9 +55,9 @@ services:
       migrate:
         condition: service_completed_successfully
     ports:
-      # Only on the server itself, for the reverse proxy. SUPPORT_AGENT_PORT
+      # Only on the server itself, for the reverse proxy. CREW_PORT
       # picks another host port when 3000 is taken, e.g. by another app.
-      - "127.0.0.1:${SUPPORT_AGENT_PORT:-3000}:3000"
+      - "127.0.0.1:${CREW_PORT:-3000}:3000"
     healthcheck:
       test:
         - CMD

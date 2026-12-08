@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Blocks, KeyRound, MoreHorizontal, Pencil, Plus, Trash2, Zap } from "lucide-react";
 import { toast } from "sonner";
-import { PROVIDER_LABELS, type Provider } from "@support-agent/shared/api/providers";
+import { PROVIDER_LABELS, type Provider } from "@crew/shared/api/providers";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Page, PageHeader } from "@/components/ui/page";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/states";

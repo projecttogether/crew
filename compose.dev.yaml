@@ -1,25 +1,25 @@
 # Local development: PostgreSQL 18 and a Keycloak with a development realm.
 #   docker compose -f compose.dev.yaml up -d
-# Keycloak: http://localhost:8096 (admin / admin), realm "support-agent", test
-# users with the password "support-agent-dev": ada@example.org (admin through
+# Keycloak: http://localhost:8096 (admin / admin), realm "crew", test
+# users with the password "crew-dev": ada@example.org (admin through
 # ADMIN_EMAILS in .env.example), eddie@example.org and olga@example.org (no
 # access until an admin adds them).
 # The production setup is compose.yaml.
-name: support-agent-dev
+name: crew-dev
 
 services:
   postgres:
     image: postgres:18
     environment:
-      POSTGRES_USER: support_agent
-      POSTGRES_PASSWORD: support_agent
-      POSTGRES_DB: support_agent
+      POSTGRES_USER: crew
+      POSTGRES_PASSWORD: crew
+      POSTGRES_DB: crew
     ports:
       - "127.0.0.1:55436:5432"
     volumes:
       - postgres:/var/lib/postgresql
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U support_agent -d support_agent"]
+      test: ["CMD-SHELL", "pg_isready -U crew -d crew"]
       interval: 5s
       timeout: 3s
       retries: 20

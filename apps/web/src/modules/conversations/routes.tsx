@@ -1,6 +1,6 @@
 import { createRoute, type AnyRoute } from "@tanstack/react-router";
 import { z } from "zod";
-import { OUTCOMES } from "@support-agent/shared/api/agents";
+import { OUTCOMES } from "@crew/shared/api/agents";
 import { appRoute } from "@/routes/app";
 import { ConversationsPage } from "./conversations-page";
 

@@ -11,8 +11,8 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
-import { DEFAULT_HEADLINE_MESSAGE, type TestRunItem } from "@support-agent/shared/api/agents";
-import type { SearchApiConfig } from "@support-agent/shared/api/knowledge";
+import { DEFAULT_HEADLINE_MESSAGE, type TestRunItem } from "@crew/shared/api/agents";
+import type { SearchApiConfig } from "@crew/shared/api/knowledge";
 import { users } from "./auth";
 
 const timestamps = {

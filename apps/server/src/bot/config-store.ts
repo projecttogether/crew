@@ -1,6 +1,6 @@
 import pg from "pg";
 import { createHash } from "node:crypto";
-import { DEFAULT_APP_SETTINGS, type AppSettings } from "@support-agent/shared/api/settings";
+import { DEFAULT_APP_SETTINGS, type AppSettings } from "@crew/shared/api/settings";
 import { config } from "../config";
 import { getDb } from "../db/client";
 import { SecretDecryptionError, decryptSecret } from "../core/crypto";

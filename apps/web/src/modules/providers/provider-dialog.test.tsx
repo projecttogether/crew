@@ -1,7 +1,7 @@
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { Provider } from "@support-agent/shared/api/providers";
+import type { Provider } from "@crew/shared/api/providers";
 import { renderWithProviders, stubFetch } from "@/test-utils";
 import { ProviderDialog } from "./provider-dialog";
 

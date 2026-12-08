@@ -6,7 +6,7 @@ import { resetConfigForTests } from "../config";
 import { webApp } from "./static";
 
 describe("webApp", () => {
-  const dist = mkdtempSync(path.join(tmpdir(), "support-agent-web-"));
+  const dist = mkdtempSync(path.join(tmpdir(), "crew-web-"));
   const saved = process.env.WEB_DIST_DIR;
 
   beforeAll(() => {

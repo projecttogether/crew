@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { appSettingsSchema } from "@support-agent/shared/api/settings";
+import { appSettingsSchema } from "@crew/shared/api/settings";
 import { getDb } from "../db/client";
 import { settings } from "../db/schema";
 import { parseJsonBody } from "../http/json";

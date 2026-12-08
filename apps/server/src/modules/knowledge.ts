@@ -8,7 +8,7 @@ import {
   type KnowledgeSourceCreate,
   type KnowledgeSourceUpdate,
   type KnowledgeTestResult,
-} from "@support-agent/shared/api/knowledge";
+} from "@crew/shared/api/knowledge";
 import { getDb, type DbOrTx } from "../db/client";
 import { agentKnowledgeSources, agents, knowledgeSources } from "../db/schema";
 import { encryptSecret } from "../core/crypto";

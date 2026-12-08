@@ -5,9 +5,9 @@ import type { AddressInfo } from "node:net";
 import path from "node:path";
 import pg from "pg";
 import { eq } from "drizzle-orm";
-import { DEFAULT_INSTRUCTIONS } from "@support-agent/shared/api/agents";
-import { DEFAULT_SEARCH_API_CONFIG } from "@support-agent/shared/api/knowledge";
-import { OPTIONAL_BOT_SCOPES, REQUIRED_BOT_SCOPES } from "@support-agent/shared/api/slack";
+import { DEFAULT_INSTRUCTIONS } from "@crew/shared/api/agents";
+import { DEFAULT_SEARCH_API_CONFIG } from "@crew/shared/api/knowledge";
+import { OPTIONAL_BOT_SCOPES, REQUIRED_BOT_SCOPES } from "@crew/shared/api/slack";
 import { CONFIG_CHANNEL } from "../core/config-events";
 import { encryptSecret } from "../core/crypto";
 import { putStoredSlack, storedSlackSchema } from "../core/settings";
@@ -387,7 +387,7 @@ describe("cli settings … knowledge-sources", () => {
         "Check the highlighted fields\n  config.tokenUrl: Enter the token URL\n  config.clientId: Enter the client ID\n",
     });
     const changed = await cli(["settings", "apply", "knowledge-sources", "--id", source.id], {
-      config: { ...oauth, tokenUrl: "https://login.example.org/token", clientId: "support-agent" },
+      config: { ...oauth, tokenUrl: "https://login.example.org/token", clientId: "crew" },
       secret: CLIENT_SECRET,
     });
     expect(changed.json()).toMatchObject({ config: { auth: "oauth2_client_credentials" }, hasSecret: true });
@@ -1056,7 +1056,7 @@ describe("the cli process", () => {
   it("prints no error text when the database refuses the connection, also with logging on", async () => {
     const refused = await runProcess(["settings", "apply", "slack"], {
       stdin: JSON.stringify({ alertChannelId: null }),
-      env: { DATABASE_URL: "postgres://support_agent:db-password-8c1d@127.0.0.1:1/support_agent" },
+      env: { DATABASE_URL: "postgres://crew:db-password-8c1d@127.0.0.1:1/crew" },
     });
     // The whole stderr: no log line, no address, no password.
     expect(refused).toEqual({

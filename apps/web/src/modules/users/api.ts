@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { User, UserCreate, UserUpdate } from "@support-agent/shared/api/users";
+import type { User, UserCreate, UserUpdate } from "@crew/shared/api/users";
 import { api } from "@/lib/api";
 
 const keys = { all: ["users"] as const };

@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import pg from "pg";
 import { eq } from "drizzle-orm";
-import { DEFAULT_INSTRUCTIONS, type AgentInput } from "@support-agent/shared/api/agents";
-import { DEFAULT_SEARCH_API_CONFIG } from "@support-agent/shared/api/knowledge";
+import { DEFAULT_INSTRUCTIONS, type AgentInput } from "@crew/shared/api/agents";
+import { DEFAULT_SEARCH_API_CONFIG } from "@crew/shared/api/knowledge";
 import { CONFIG_CHANNEL } from "../core/config-events";
 import { getDb } from "../db/client";
 import { auditLog, testRuns } from "../db/schema";

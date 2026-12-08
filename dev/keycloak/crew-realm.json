@@ -1,17 +1,17 @@
 {
-  "realm": "support-agent",
+  "realm": "crew",
   "enabled": true,
   "sslRequired": "none",
   "registrationAllowed": false,
   "clients": [
     {
-      "clientId": "support-agent",
-      "name": "Support Agent (development)",
+      "clientId": "crew",
+      "name": "Crew (development)",
       "enabled": true,
       "protocol": "openid-connect",
       "publicClient": false,
       "clientAuthenticatorType": "client-secret",
-      "secret": "support-agent-dev-client-secret",
+      "secret": "crew-dev-client-secret",
       "standardFlowEnabled": true,
       "implicitFlowEnabled": false,
       "directAccessGrantsEnabled": false,
@@ -37,7 +37,7 @@
       "credentials": [
         {
           "type": "password",
-          "value": "support-agent-dev",
+          "value": "crew-dev",
           "temporary": false
         }
       ]
@@ -52,7 +52,7 @@
       "credentials": [
         {
           "type": "password",
-          "value": "support-agent-dev",
+          "value": "crew-dev",
           "temporary": false
         }
       ]
@@ -67,7 +67,7 @@
       "credentials": [
         {
           "type": "password",
-          "value": "support-agent-dev",
+          "value": "crew-dev",
           "temporary": false
         }
       ]

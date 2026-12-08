@@ -16,7 +16,7 @@ import {
   type KnowledgeSourceUpdate,
   type SearchAuthKind,
   type SearchResult,
-} from "@support-agent/shared/api/knowledge";
+} from "@crew/shared/api/knowledge";
 import { CheckResultAlert } from "@/components/check-result";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Page, PageHeader } from "@/components/ui/page";

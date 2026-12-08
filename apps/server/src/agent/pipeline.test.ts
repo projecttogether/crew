@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { DEFAULT_SEARCH_API_CONFIG } from "@support-agent/shared/api/knowledge";
+import { DEFAULT_SEARCH_API_CONFIG } from "@crew/shared/api/knowledge";
 import {
   setLlmClientFactoryForTests,
   LlmError,

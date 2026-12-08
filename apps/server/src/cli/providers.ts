@@ -3,7 +3,7 @@ import {
   providerCreateSchema,
   providerTestInputSchema,
   providerUpdateSchema,
-} from "@support-agent/shared/api/providers";
+} from "@crew/shared/api/providers";
 import { parseWith } from "../http/errors";
 import { parseJsonBody } from "../http/json";
 import {

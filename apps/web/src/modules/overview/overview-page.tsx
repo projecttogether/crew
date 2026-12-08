@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import { ChevronRight, CircleCheck, Circle, ThumbsDown, ThumbsUp } from "lucide-react";
-import type { Status } from "@support-agent/shared/api/status";
+import type { Status } from "@crew/shared/api/status";
 import { Page, PageHeader } from "@/components/ui/page";
 import { ErrorState, LoadingState } from "@/components/ui/states";
 import { BotStateBadge } from "@/components/status-badges";

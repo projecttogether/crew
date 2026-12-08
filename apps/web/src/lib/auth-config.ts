@@ -1,9 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
-import type { AuthConfig } from "@support-agent/shared/api/users";
+import type { AuthConfig } from "@crew/shared/api/users";
 import { api } from "./api";
 
 /** The app's name when the installation sets none (APP_NAME). */
-export const DEFAULT_APP_NAME = "Support Agent";
+export const DEFAULT_APP_NAME = "Crew";
 
 export const authConfigQuery = {
   queryKey: ["auth-config"] as const,

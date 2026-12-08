@@ -55,7 +55,7 @@ function createAuth() {
     }),
     advanced: {
       database: { generateId: "uuid" },
-      cookiePrefix: "support-agent",
+      cookiePrefix: "crew",
       useSecureCookies: appUrl.protocol === "https:",
       ipAddress: { ipAddressHeaders: [CLIENT_IP_HEADER] },
     },
