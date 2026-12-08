@@ -263,7 +263,10 @@ fails or refuses, the agent's fallback model takes over for the rest of the
 message (`agent/model-caller.ts`). Tool calls use Anthropic's `tool_use` and
 OpenAI's `tools`; an OpenAI-compatible API that rejects a required or named
 tool choice gets `auto`, and the loop asks again for `final_answer` when the
-model answers in text.
+model answers in text. Anthropic models that reject a forced tool choice
+(Claude Sonnet 5.5, Opus 5.5) get `auto` and a line in the system prompt that
+names the tool to call; the adapter remembers such a model until the process
+restarts.
 
 ## Configuration changes
 
