@@ -22,6 +22,8 @@ export const messages = defineMessages({
     manifest: "Manifest",
     copyManifest: "Copy manifest",
     openSlack: "Open Slack (From a manifest)",
+    manifestUpdate:
+      "Already have the app? After an update of Crew, paste the manifest in the app's settings under App Manifest and save, so the bot gets what new features need (for example interactivity for the buttons of issue drafts).",
 
     step2: "Step 2: Install the app",
     step2Text:
@@ -79,6 +81,8 @@ export const messages = defineMessages({
     manifest: "Manifest",
     copyManifest: "Manifest kopieren",
     openSlack: "Slack öffnen (From a manifest)",
+    manifestUpdate:
+      "Die App gibt es schon? Füge nach einem Update von Crew das Manifest in den Einstellungen der App unter App Manifest ein und speichere, damit der Bot bekommt, was neue Funktionen brauchen (zum Beispiel Interaktivität für die Buttons von Issue-Entwürfen).",
 
     step2: "Schritt 2: App installieren",
     step2Text:
