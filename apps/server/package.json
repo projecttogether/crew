@@ -1,5 +1,5 @@
 {
-  "name": "@support-agent/server",
+  "name": "@crew/server",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -20,7 +20,7 @@
     "@hono/node-server": "2.1.8",
     "@slack/socket-mode": "3.2.0",
     "@slack/web-api": "8.4.0",
-    "@support-agent/shared": "*",
+    "@crew/shared": "*",
     "better-auth": "1.7.23",
     "drizzle-orm": "0.45.4",
     "hono": "4.13.18",

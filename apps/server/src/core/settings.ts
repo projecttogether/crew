@@ -1,10 +1,6 @@
 import { eq, sql } from "drizzle-orm";
 import { z } from "zod";
-import {
-  appSettingsSchema,
-  DEFAULT_APP_SETTINGS,
-  type AppSettings,
-} from "@support-agent/shared/api/settings";
+import { appSettingsSchema, DEFAULT_APP_SETTINGS, type AppSettings } from "@crew/shared/api/settings";
 import type { DbOrTx } from "../db/client";
 import { settings } from "../db/schema";
 

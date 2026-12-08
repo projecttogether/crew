@@ -12,7 +12,7 @@ import {
   type ProviderCreate,
   type ProviderKind,
   type ProviderUpdate,
-} from "@support-agent/shared/api/providers";
+} from "@crew/shared/api/providers";
 import { SecretField, initialSecret, secretPayload, type SecretValue } from "@/components/ui/secret-field";
 import { Button } from "@/components/ui/button";
 import {

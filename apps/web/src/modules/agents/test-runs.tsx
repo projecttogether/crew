@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { ChevronDown, ChevronRight, CircleCheck, CircleX } from "lucide-react";
-import type { TestRun, TestRunItem } from "@support-agent/shared/api/agents";
+import type { TestRun, TestRunItem } from "@crew/shared/api/agents";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";

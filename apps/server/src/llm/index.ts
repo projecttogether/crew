@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { PROVIDER_DEFAULT_BASE_URLS } from "@support-agent/shared/api/providers";
+import { PROVIDER_DEFAULT_BASE_URLS } from "@crew/shared/api/providers";
 import { anthropicClient } from "./anthropic";
 import { openAiClient } from "./openai";
 import {

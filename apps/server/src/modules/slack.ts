@@ -8,7 +8,7 @@ import {
   type SlackCheckResult,
   type SlackSettings,
   type SlackSettingsUpdate,
-} from "@support-agent/shared/api/slack";
+} from "@crew/shared/api/slack";
 import { getDb } from "../db/client";
 import { agentChannels } from "../db/schema";
 import { decryptSecret, encryptSecret, secretHint } from "../core/crypto";

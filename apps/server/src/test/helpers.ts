@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import type { Role } from "@support-agent/shared/roles";
+import type { Role } from "@crew/shared/roles";
 import { getDb } from "../db/client";
 import { users } from "../db/schema";
 import { createApp } from "../http/app";

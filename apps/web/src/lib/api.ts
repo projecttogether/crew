@@ -1,4 +1,4 @@
-import type { ErrorBody } from "@support-agent/shared/api/common";
+import type { ErrorBody } from "@crew/shared/api/common";
 
 /** An error response of the API, with its status, code and field messages. */
 export class ApiError extends Error {
@@ -89,7 +89,7 @@ async function request<T>(method: string, path: string, options: RequestOptions 
   return (await send<T>(method, path, options)).data;
 }
 
-/** Typed calls to the REST API. Types come from @support-agent/shared/api/*. */
+/** Typed calls to the REST API. Types come from @crew/shared/api/*. */
 export const api = {
   get: <T>(path: string, query?: Query, signal?: AbortSignal) => request<T>("GET", path, { query, signal }),
   post: <T>(path: string, body?: unknown, query?: Query) =>

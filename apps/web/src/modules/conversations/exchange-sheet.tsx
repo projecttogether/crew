@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { ExternalLink, ThumbsDown, ThumbsUp } from "lucide-react";
-import type { Exchange } from "@support-agent/shared/api/exchanges";
+import type { Exchange } from "@crew/shared/api/exchanges";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";

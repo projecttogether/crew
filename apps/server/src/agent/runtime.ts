@@ -1,6 +1,6 @@
 import { asc, eq, inArray } from "drizzle-orm";
-import type { AgentInput, NoAnswerMode, ReplyMode } from "@support-agent/shared/api/agents";
-import type { ProviderKind } from "@support-agent/shared/api/providers";
+import type { AgentInput, NoAnswerMode, ReplyMode } from "@crew/shared/api/agents";
+import type { ProviderKind } from "@crew/shared/api/providers";
 import type { DbOrTx } from "../db/client";
 import { agentChannels, agentKnowledgeSources, agents, knowledgeSources, providers } from "../db/schema";
 import { decryptSecret } from "../core/crypto";

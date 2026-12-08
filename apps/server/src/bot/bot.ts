@@ -3,7 +3,7 @@ import { hostname } from "node:os";
 import { utimes, writeFile } from "node:fs/promises";
 import { SocketModeClient } from "@slack/socket-mode";
 import type { WebClient } from "@slack/web-api";
-import type { BotState } from "@support-agent/shared/api/status";
+import type { BotState } from "@crew/shared/api/status";
 import { config } from "../config";
 import { and, gt, inArray, ne, sql } from "drizzle-orm";
 import { getDb, type Db } from "../db/client";

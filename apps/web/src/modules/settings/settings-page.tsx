@@ -2,7 +2,7 @@ import { useId } from "react";
 import { useForm } from "react-hook-form";
 import { Save } from "lucide-react";
 import { toast } from "sonner";
-import { appSettingsSchema, type AppSettings } from "@support-agent/shared/api/settings";
+import { appSettingsSchema, type AppSettings } from "@crew/shared/api/settings";
 import { Page, PageHeader } from "@/components/ui/page";
 import { ErrorState, LoadingState } from "@/components/ui/states";
 import { Button } from "@/components/ui/button";

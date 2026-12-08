@@ -37,9 +37,9 @@ const schema = z
     APP_ROLE: withDefault(z.enum(["all", "web", "bot", "migrate"]), "all"),
     PORT: withDefault(z.coerce.number().int().min(1).max(65535), 3000),
     HOST: withDefault(z.string(), "0.0.0.0"),
-    /** The public URL of the admin interface, e.g. https://support-agent.example.org */
+    /** The public URL of the admin interface, e.g. https://crew.example.org */
     APP_URL: withDefault(z.url(), "http://localhost:3000"),
-    APP_NAME: withDefault(z.string().min(1).max(100), "Support Agent"),
+    APP_NAME: withDefault(z.string().min(1).max(100), "Crew"),
     DATABASE_URL: z.string().min(1),
     DATABASE_POOL_SIZE: withDefault(z.coerce.number().int().min(1).max(200), 10),
     /** Signs sessions. At least 32 characters. */

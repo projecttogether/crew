@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { TestRunItem } from "@support-agent/shared/api/agents";
+import type { TestRunItem } from "@crew/shared/api/agents";
 import { changesBetween } from "./test-runs";
 
 const item = (testId: string, passed: boolean): TestRunItem => ({

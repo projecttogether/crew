@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { appSettingsSchema, type AppSettings } from "@support-agent/shared/api/settings";
+import { appSettingsSchema, type AppSettings } from "@crew/shared/api/settings";
 import { getDb } from "../db/client";
 import { audit } from "../core/audit";
 import { notifyConfigChanged } from "../core/config-events";

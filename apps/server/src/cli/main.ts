@@ -15,11 +15,11 @@ import { testsCommand } from "./tests";
 export const SETTINGS: Setting[] = [providers, knowledgeSources, slack, agents, app];
 
 const DOCS =
-  "https://github.com/projecttogether/support-agent/blob/main/docs/deployment.md#settings-from-the-command-line";
+  "https://github.com/projecttogether/crew/blob/main/docs/deployment.md#settings-from-the-command-line";
 
 function help(): string {
   const width = Math.max(...SETTINGS.map((setting) => setting.name.length));
-  return `Support Agent: the operator command. On a server with compose.yaml:
+  return `Crew: the operator command. On a server with compose.yaml:
   docker compose run --rm -T migrate cli <command>
 In a terminal of the app's container: cli <command>
 

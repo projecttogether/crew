@@ -3,7 +3,7 @@ import { LocaleContext } from "./index";
 import { isLocale, pickLocale, type Locale } from "./locales";
 
 /** A language chosen in this browser earlier (the user menu once offered it). */
-const STORAGE_KEY = "support-agent.locale";
+const STORAGE_KEY = "crew.locale";
 
 function storedLocale(): Locale | null {
   try {

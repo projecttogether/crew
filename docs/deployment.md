@@ -1,6 +1,6 @@
 # Deployment
 
-For the person who runs the support agent on a Linux server, such as a VPS
+For the person who runs Crew on a Linux server, such as a VPS
 with Debian or Ubuntu: requirements, [setup](#setup),
 [settings from the command line](#settings-from-the-command-line), sign-in,
 [upgrades](#upgrades), [builds and deploys](#builds-and-deploys), backups
@@ -27,9 +27,9 @@ on the server with `cli settings`.
 ## What runs
 
 The [Deploy workflow](#builds-and-deploys) builds the image
-`ghcr.io/projecttogether/support-agent` (linux/amd64) from every commit on
+`ghcr.io/projecttogether/crew` (linux/amd64) from every commit on
 `main` that passes CI, tagged `sha-<commit>` and `latest`. There are no
-numbered releases: the commit is the version. `SUPPORT_AGENT_IMAGE_TAG` in
+numbered releases: the commit is the version. `CREW_IMAGE_TAG` in
 `.env` picks the image: `latest` (the default) or `sha-<commit>` for one
 build.
 
@@ -49,7 +49,7 @@ The image runs as an unprivileged user (uid 1000) and keeps nothing on disk:
 the database is the only state. `web` listens on port 3000, published on
 `127.0.0.1:3000` for a reverse proxy on the same machine. When another
 service holds that port (Docker reports `port is already allocated`), set
-`SUPPORT_AGENT_PORT` to a free one. With several apps on one server, give
+`CREW_PORT` to a free one. With several apps on one server, give
 each its own port and its own site in the Caddyfile. With
 `compose.postgres.yaml`, the database lives in the named volume `postgres`.
 
@@ -73,8 +73,8 @@ run the commands as root (`sudo -i`).
 2. **Get the files:**
 
    ```sh
-   git clone https://github.com/projecttogether/support-agent.git /srv/support-agent
-   cd /srv/support-agent
+   git clone https://github.com/projecttogether/crew.git /srv/crew
+   cd /srv/crew
    ```
 
 3. **Register the app at your provider** with the redirect URL
@@ -87,7 +87,7 @@ run the commands as root (`sudo -i`).
    Without a database of your own, add
    `COMPOSE_FILE=compose.yaml:compose.postgres.yaml`, a `POSTGRES_PASSWORD`
    (`openssl rand -hex 32`) and
-   `DATABASE_URL=postgres://support_agent:<POSTGRES_PASSWORD>@postgres:5432/support_agent`.
+   `DATABASE_URL=postgres://crew:<POSTGRES_PASSWORD>@postgres:5432/crew`.
    Keep a copy of `ENCRYPTION_KEY` apart from the server: it opens the keys
    and tokens the database stores.
 5. **Start:** `docker compose up -d --pull always`.
@@ -103,7 +103,7 @@ run the commands as root (`sudo -i`).
    ```
 
    Then `systemctl reload caddy`. Caddy gets the certificate itself. With
-   `SUPPORT_AGENT_PORT` set, use that port instead of 3000.
+   `CREW_PORT` set, use that port instead of 3000.
 
 7. Open `APP_URL` and sign in with an address from `ADMIN_EMAILS`.
 8. **Continue in the admin interface:** the overview page lists the steps
@@ -117,7 +117,7 @@ What admins set in the admin interface (providers, knowledge sources,
 Slack, agents and the Settings page) can also be set on the server, without
 a browser, with `cli settings`. It runs the same code as the pages: the same
 checks, the same encryption, the same reload of the bot, and an entry in the
-audit log with the actor `operator` and the command. In `/srv/support-agent`:
+audit log with the actor `operator` and the command. In `/srv/crew`:
 
 ```sh
 docker compose run --rm -T migrate cli settings list
@@ -157,7 +157,7 @@ The settings: `providers`, `knowledge-sources` and `agents` are lists;
 - Exit codes: `0` done; `1` refused, with the page's message and the field
   on stderr (a failed test prints its result too); `2` a wrong command or a
   body that is not JSON.
-- The support agent issues no tokens for other apps, so there is no
+- Crew issues no tokens for other apps, so there is no
   `cli tokens`. Users stay on the **Users** page.
 
 The bodies, as the pages send them:
@@ -357,19 +357,19 @@ Register a client there with this redirect URL:
 and set `OIDC_ISSUER`, `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET`. The
 provider must return the email address (scopes `openid email profile`).
 
-| Provider           | `OIDC_ISSUER`                                        | Notes                                                                                                                                                                                                                                                      |
-| ------------------ | ---------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Keycloak           | `https://<host>/realms/<realm>`                      | Confidential client, standard flow.                                                                                                                                                                                                                        |
-| Microsoft Entra ID | `https://login.microsoftonline.com/<tenant-id>/v2.0` | App registration, web platform, a client secret.                                                                                                                                                                                                           |
-| Google             | `https://accounts.google.com`                        | OAuth client of type "Web application".                                                                                                                                                                                                                    |
-| Slack              | `https://slack.com`                                  | The support agent's own Slack app works: its manifest already lists the redirect URL and the `openid email profile` user scopes. Use the app's Client ID and Client Secret (Basic Information). If sign-in fails at the token step, set `OIDC_PKCE=false`. |
+| Provider           | `OIDC_ISSUER`                                        | Notes                                                                                                                                                                                                                                         |
+| ------------------ | ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Keycloak           | `https://<host>/realms/<realm>`                      | Confidential client, standard flow.                                                                                                                                                                                                           |
+| Microsoft Entra ID | `https://login.microsoftonline.com/<tenant-id>/v2.0` | App registration, web platform, a client secret.                                                                                                                                                                                              |
+| Google             | `https://accounts.google.com`                        | OAuth client of type "Web application".                                                                                                                                                                                                       |
+| Slack              | `https://slack.com`                                  | Crew's own Slack app works: its manifest already lists the redirect URL and the `openid email profile` user scopes. Use the app's Client ID and Client Secret (Basic Information). If sign-in fails at the token step, set `OIDC_PKCE=false`. |
 
 Nobody can sign up. People sign in once an admin added their email address
 (Users page), and the addresses in `ADMIN_EMAILS` are always active admins.
 Keep at least one address there: it is the way back in when every admin
 account is gone.
 
-The support agent trusts the provider's email address: whoever signs in at
+Crew trusts the provider's email address: whoever signs in at
 the provider with an address on the list gets that person's access. Use your
 organization's own provider, where people cannot choose or change their
 address themselves (no open self-registration). When the provider says an
@@ -389,14 +389,21 @@ restart policy on the bot container.
 
 ## Upgrades
 
-An upgrade pulls a newer image. In `/srv/support-agent`:
+An upgrade pulls a newer image. In the checkout (`/srv/crew`):
 
 1. Read the pull requests merged since the running commit (the overview page
    and **My settings → About** show it). A pull request labeled `breaking`
    says what to do; take those steps.
 2. Run `git pull` for the newest `compose.yaml`, then
-   `docker compose up -d --pull always`. With `SUPPORT_AGENT_IMAGE_TAG`
+   `docker compose up -d --pull always`. With `CREW_IMAGE_TAG`
    pinned to `sha-<commit>`, set the new commit first.
+
+**From Support Agent.** Crew was called Support Agent until December 2026.
+Keep the checkout where it is (for example `/srv/support-agent`): its folder
+name is the Compose project, so the volume `support-agent_postgres` stays in
+use. In `.env`, rename `SUPPORT_AGENT_IMAGE_TAG` and `SUPPORT_AGENT_PORT` to
+`CREW_IMAGE_TAG` and `CREW_PORT`. `git pull` brings the `compose.yaml` with
+the new image `ghcr.io/projecttogether/crew`.
 
 The `migrate` service applies database migrations before `web` and `bot`
 start. An upgrade can happen at any time, also while the bot answers: a
@@ -418,7 +425,7 @@ deployed. There are no numbered releases: the commit is the version.
 - **Deploy** (`.github/workflows/deploy.yml`), when CI passes on `main`, or
   by hand (Actions → Deploy → Run workflow), for example after a setting
   changed:
-  1. It builds `ghcr.io/projecttogether/support-agent` with `APP_VERSION`
+  1. It builds `ghcr.io/projecttogether/crew` with `APP_VERSION`
      set to the first 12 characters of the commit and pushes it as
      `sha-<commit>` and `latest`.
   2. It sends the image and the app's settings to the server of the GitHub
@@ -433,7 +440,7 @@ deploys nothing. Label a pull request `breaking` when the people who run the
 app must act on it, and write the steps into its description; merging
 deploys it, so take steps that must come first before merging.
 
-The package `support-agent` in GitHub's container registry must be public,
+The package `crew` in GitHub's container registry must be public,
 so that servers can pull it without a token: an owner of the organization
 sets that once, after the first build.
 
@@ -482,9 +489,9 @@ the same `ENCRYPTION_KEY`; stop `web` and `bot` while restoring
 
 With `SENTRY_DSN` set, the server and the admin interface send error reports
 to Sentry (or a compatible service). The release is
-`support-agent@<commit>` for the images of the Deploy workflow, unless
+`crew@<commit>` for the images of the Deploy workflow, unless
 `SENTRY_RELEASE` is set. The Deploy workflow uploads the source maps to the
-Sentry project `projecttogether/support-agent` when the secret
+Sentry project `projecttogether/crew` when the secret
 `SENTRY_AUTH_TOKEN` (an organization token) is set; without it, nothing is
 uploaded. Reports carry no message texts, answers or keys.
 

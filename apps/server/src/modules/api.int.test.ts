@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
-import { DEFAULT_INSTRUCTIONS, type AgentInput } from "@support-agent/shared/api/agents";
-import { DEFAULT_SEARCH_API_CONFIG } from "@support-agent/shared/api/knowledge";
+import { DEFAULT_INSTRUCTIONS, type AgentInput } from "@crew/shared/api/agents";
+import { DEFAULT_SEARCH_API_CONFIG } from "@crew/shared/api/knowledge";
 import { getDb } from "../db/client";
 import { auditLog, providers } from "../db/schema";
 import { createUser, request, resetDatabase } from "../test/helpers";
@@ -58,7 +58,7 @@ describe("access", () => {
   it("needs a signed-in person and keeps admin areas from editors", async () => {
     expect((await request("GET", "/api/v1/agents")).status).toBe(401);
     expect((await request("GET", "/api/v1/auth-config")).body).toEqual({
-      appName: "Support Agent",
+      appName: "Crew",
       providerName: "single sign-on",
     });
     const editor = await createUser("editor");

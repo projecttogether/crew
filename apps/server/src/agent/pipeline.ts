@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { NoAnswerMode, Outcome, ReplyMode, RetrievedSource } from "@support-agent/shared/api/agents";
+import type { NoAnswerMode, Outcome, ReplyMode, RetrievedSource } from "@crew/shared/api/agents";
 import {
   generateJson,
   llmClient,

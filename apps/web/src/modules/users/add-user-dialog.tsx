@@ -1,8 +1,8 @@
 import { useId } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { toast } from "sonner";
-import { ROLES, type Role } from "@support-agent/shared/roles";
-import { userCreateSchema, type UserCreate } from "@support-agent/shared/api/users";
+import { ROLES, type Role } from "@crew/shared/roles";
+import { userCreateSchema, type UserCreate } from "@crew/shared/api/users";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,

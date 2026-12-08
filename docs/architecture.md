@@ -1,6 +1,6 @@
 # Architecture
 
-An overview for contributors: the parts of the support agent, what happens to
+An overview for contributors: the parts of Crew, what happens to
 a Slack message, and why it is built this way. The rules for writing code are
 in [AGENTS.md](../AGENTS.md).
 
@@ -120,7 +120,7 @@ message.
 ## Configuration changes
 
 The admin interface and the operator command write to the database and send
-`NOTIFY support_agent_config` in the same transaction. The bot listens on that channel
+`NOTIFY crew_config` in the same transaction. The bot listens on that channel
 and reloads within a second; it also reloads every minute. When a reload
 fails (database unreachable), the bot keeps its last good configuration.
 When the Slack tokens change, it reconnects.

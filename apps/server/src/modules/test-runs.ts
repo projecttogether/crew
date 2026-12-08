@@ -9,7 +9,7 @@ import {
   type TestRunList,
   type TestRunTrigger,
   type TestSchedule,
-} from "@support-agent/shared/api/agents";
+} from "@crew/shared/api/agents";
 import { getDb, type Db, type DbOrTx, type Tx } from "../db/client";
 import { agents, agentTests, testRuns, type StoredTestRunItem } from "../db/schema";
 import { audit } from "../core/audit";

@@ -1,6 +1,6 @@
 import { useId } from "react";
 import { MessagesSquare } from "lucide-react";
-import { OUTCOMES, type Outcome } from "@support-agent/shared/api/agents";
+import { OUTCOMES, type Outcome } from "@crew/shared/api/agents";
 import { Page, PageHeader } from "@/components/ui/page";
 import { Pager } from "@/components/ui/pager";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/states";

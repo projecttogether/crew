@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { and, count, desc, eq, type SQL } from "drizzle-orm";
-import { exchangeListQuerySchema, type Exchange } from "@support-agent/shared/api/exchanges";
-import type { Outcome } from "@support-agent/shared/api/agents";
+import { exchangeListQuerySchema, type Exchange } from "@crew/shared/api/exchanges";
+import type { Outcome } from "@crew/shared/api/agents";
 import { getDb } from "../db/client";
 import { exchanges } from "../db/schema";
 import type { AppEnv } from "../http/env";

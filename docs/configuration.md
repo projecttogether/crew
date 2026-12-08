@@ -16,7 +16,7 @@ process with a list of the problems.
 
 | Variable             | Description                                                                                                                                              |
 | -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `DATABASE_URL`       | PostgreSQL connection URL, e.g. `postgres://support_agent:…@postgres:5432/support_agent`.                                                                |
+| `DATABASE_URL`       | PostgreSQL connection URL, e.g. `postgres://crew:…@postgres:5432/crew`.                                                                                  |
 | `APP_URL`            | Public URL of the admin interface, e.g. `https://support.example.org`. Sign-in redirects and the cross-site check use it.                                |
 | `AUTH_SECRET`        | Signs sessions. At least 32 characters: `openssl rand -base64 32`.                                                                                       |
 | `ENCRYPTION_KEY`     | Encrypts the stored API keys and tokens. 32 bytes, base64: `openssl rand -base64 32`. **Back it up:** without it, the stored keys must be entered again. |
@@ -39,18 +39,18 @@ process refuses them unless it runs for development on this machine
 
 ## Processes
 
-| Variable                  | Default            | Description                                                                                                                 |
-| ------------------------- | ------------------ | --------------------------------------------------------------------------------------------------------------------------- |
-| `APP_ROLE`                | `all`              | `all`, `web`, `bot` or `migrate`. The image's command sets it.                                                              |
-| `PORT` / `HOST`           | `3000` / `0.0.0.0` | Where the admin interface listens.                                                                                          |
-| `SUPPORT_AGENT_PORT`      | `3000`             | Compose only: the host port on `127.0.0.1`.                                                                                 |
-| `SUPPORT_AGENT_IMAGE_TAG` | `latest`           | Compose only: the image to run, `latest` (the newest commit on `main`) or `sha-<commit>` for one build.                     |
-| `TZ`                      | `UTC`              | The time zone of the processes. The app keeps and logs times in UTC; nothing depends on it.                                 |
-| `APP_NAME`                | `Support Agent`    | Name in the admin interface and the default name of the Slack app.                                                          |
-| `TRUST_PROXY`             | `0`                | Reverse proxies in front of the app: `true` (one), a number of hops, or `false`. `compose.yaml` sets `true`.                |
-| `RUN_MIGRATIONS`          | `false`            | Apply migrations when a process starts (single-container setups). `compose.yaml` runs a separate `migrate` service instead. |
-| `DATABASE_POOL_SIZE`      | `10`               | Database connections per process.                                                                                           |
-| `LOG_LEVEL`               | `info`             | `fatal`, `error`, `warn`, `info`, `debug`, `trace` or `silent`. Logs are JSON lines on standard output.                     |
+| Variable             | Default            | Description                                                                                                                 |
+| -------------------- | ------------------ | --------------------------------------------------------------------------------------------------------------------------- |
+| `APP_ROLE`           | `all`              | `all`, `web`, `bot` or `migrate`. The image's command sets it.                                                              |
+| `PORT` / `HOST`      | `3000` / `0.0.0.0` | Where the admin interface listens.                                                                                          |
+| `CREW_PORT`          | `3000`             | Compose only: the host port on `127.0.0.1`.                                                                                 |
+| `CREW_IMAGE_TAG`     | `latest`           | Compose only: the image to run, `latest` (the newest commit on `main`) or `sha-<commit>` for one build.                     |
+| `TZ`                 | `UTC`              | The time zone of the processes. The app keeps and logs times in UTC; nothing depends on it.                                 |
+| `APP_NAME`           | `Crew`             | Name in the admin interface and the default name of the Slack app.                                                          |
+| `TRUST_PROXY`        | `0`                | Reverse proxies in front of the app: `true` (one), a number of hops, or `false`. `compose.yaml` sets `true`.                |
+| `RUN_MIGRATIONS`     | `false`            | Apply migrations when a process starts (single-container setups). `compose.yaml` runs a separate `migrate` service instead. |
+| `DATABASE_POOL_SIZE` | `10`               | Database connections per process.                                                                                           |
+| `LOG_LEVEL`          | `info`             | `fatal`, `error`, `warn`, `info`, `debug`, `trace` or `silent`. Logs are JSON lines on standard output.                     |
 
 ## Bot
 
@@ -66,7 +66,7 @@ process refuses them unless it runs for development on this machine
 | -------------------- | ------------------------------------------------------------------------------------------------------------- |
 | `SENTRY_DSN`         | Send error reports to Sentry or a compatible service. Off when unset. Reports carry no message texts or keys. |
 | `SENTRY_ENVIRONMENT` | Environment name in reports; defaults to `NODE_ENV`.                                                          |
-| `SENTRY_RELEASE`     | Release name in reports; defaults to `support-agent@<APP_VERSION>`.                                           |
+| `SENTRY_RELEASE`     | Release name in reports; defaults to `crew@<APP_VERSION>`.                                                    |
 
 `APP_VERSION` is set by the Deploy workflow: the first 12 characters of the
 commit the image was built from. The overview page and **My settings →

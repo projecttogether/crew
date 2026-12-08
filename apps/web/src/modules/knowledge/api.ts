@@ -4,7 +4,7 @@ import type {
   KnowledgeSourceCreate,
   KnowledgeSourceUpdate,
   KnowledgeTestResult,
-} from "@support-agent/shared/api/knowledge";
+} from "@crew/shared/api/knowledge";
 import { api } from "@/lib/api";
 
 export const knowledgeKeys = { all: ["knowledge"] as const, list: ["knowledge", "list"] as const };

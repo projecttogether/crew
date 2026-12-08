@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { and, count, desc, eq, gt, sql } from "drizzle-orm";
-import type { AuthConfig, Me } from "@support-agent/shared/api/users";
-import { botStateSchema, type Status } from "@support-agent/shared/api/status";
+import type { AuthConfig, Me } from "@crew/shared/api/users";
+import { botStateSchema, type Status } from "@crew/shared/api/status";
 import { config } from "../config";
 import { getDb } from "../db/client";
 import { agents, botStatus, exchanges, knowledgeSources, providers } from "../db/schema";

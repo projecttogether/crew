@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { RetrievedSource } from "@support-agent/shared/api/agents";
+import type { RetrievedSource } from "@crew/shared/api/agents";
 import { replyFor } from "./reply";
 
 const passage = (ref: string, title: string, url: string | null, text = "Passage."): RetrievedSource => ({

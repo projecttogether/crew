@@ -1,5 +1,5 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import type { AuditEntry } from "@support-agent/shared/api/users";
+import type { AuditEntry } from "@crew/shared/api/users";
 import { api } from "@/lib/api";
 
 export function useAudit(limit: number, offset: number) {

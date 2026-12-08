@@ -83,12 +83,12 @@ jobs:
       postgres:
         image: postgres:18
         env:
-          POSTGRES_USER: support_agent
-          POSTGRES_PASSWORD: support_agent
-          POSTGRES_DB: support_agent
+          POSTGRES_USER: crew
+          POSTGRES_PASSWORD: crew
+          POSTGRES_DB: crew
         ports: ["55436:5432"]
         options: >-
-          --health-cmd "pg_isready -U support_agent -d support_agent"
+          --health-cmd "pg_isready -U crew -d crew"
           --health-interval 5s --health-timeout 3s --health-retries 20
     steps:
       - name: Check out repository
@@ -108,29 +108,29 @@ jobs:
     timeout-minutes: 25
     env:
       COMPOSE_FILE: compose.yaml:compose.postgres.yaml
-      COMPOSE_PROJECT_NAME: support-agent-ci-${{ github.run_id }}-${{ github.run_attempt }}
+      COMPOSE_PROJECT_NAME: crew-ci-${{ github.run_id }}-${{ github.run_attempt }}
       # The image built here, under the name compose.yaml runs, and fake settings.
-      SUPPORT_AGENT_IMAGE_TAG: ci
+      CREW_IMAGE_TAG: ci
       POSTGRES_PASSWORD: ci-only-password
-      DATABASE_URL: postgres://support_agent:ci-only-password@postgres:5432/support_agent
+      DATABASE_URL: postgres://crew:ci-only-password@postgres:5432/crew
       APP_URL: http://localhost:3000
       AUTH_SECRET: ci-only-not-a-secret-ci-only-not-a-secret
       ENCRYPTION_KEY: Y2ktb25seS1ub3QtYS1zZWNyZXQta2V5LTAwMDAwMDA=
-      OIDC_ISSUER: https://sso.example.invalid/realms/support-agent
-      OIDC_CLIENT_ID: support-agent
+      OIDC_ISSUER: https://sso.example.invalid/realms/crew
+      OIDC_CLIENT_ID: crew
       OIDC_CLIENT_SECRET: ci-only
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: docker build -t ghcr.io/projecttogether/support-agent:ci --build-arg APP_VERSION=ci .
+      - run: docker build -t ghcr.io/projecttogether/crew:ci --build-arg APP_VERSION=ci .
       - name: The image runs as a non-root user
-        run: test "$(docker run --rm --entrypoint id ghcr.io/projecttogether/support-agent:ci -u)" = "1000"
+        run: test "$(docker run --rm --entrypoint id ghcr.io/projecttogether/crew:ci -u)" = "1000"
       - name: The image has the operator command
         run: |
-          docker run --rm ghcr.io/projecttogether/support-agent:ci cli help | grep -q "cli settings apply"
-          docker run --rm --entrypoint cli ghcr.io/projecttogether/support-agent:ci help | grep -q "cli settings apply"
+          docker run --rm ghcr.io/projecttogether/crew:ci cli help | grep -q "cli settings apply"
+          docker run --rm --entrypoint cli ghcr.io/projecttogether/crew:ci help | grep -q "cli settings apply"
       - name: compose.yaml starts the migration, web and bot
         run: |
           docker compose up -d --wait --wait-timeout 180 web bot

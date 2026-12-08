@@ -3,7 +3,7 @@ import {
   DEFAULT_ESCALATION_MESSAGE,
   DEFAULT_HEADLINE_MESSAGE,
   DEFAULT_INSTRUCTIONS,
-} from "@support-agent/shared/api/agents";
+} from "@crew/shared/api/agents";
 import { draftFromValues, toFormValues } from "./form";
 import { testFromResult } from "./test-console";
 

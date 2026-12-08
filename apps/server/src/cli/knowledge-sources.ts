@@ -3,7 +3,7 @@ import {
   knowledgeSourceUpdateSchema,
   knowledgeTestInputSchema,
   type SearchAuthKind,
-} from "@support-agent/shared/api/knowledge";
+} from "@crew/shared/api/knowledge";
 import { parseWith } from "../http/errors";
 import { parseJsonBody } from "../http/json";
 import {

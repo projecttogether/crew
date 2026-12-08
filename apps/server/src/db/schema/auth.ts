@@ -12,7 +12,7 @@ export const users = pgTable("users", {
   email: text("email").notNull().unique(),
   emailVerified: boolean("email_verified").notNull().default(false),
   image: text("image"),
-  /** admin or editor (`@support-agent/shared/roles`). */
+  /** admin or editor (`@crew/shared/roles`). */
   role: text("role").notNull().default("editor"),
   /** Deactivated people cannot sign in. */
   isActive: boolean("is_active").notNull().default(true),

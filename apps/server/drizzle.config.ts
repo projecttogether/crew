@@ -5,7 +5,7 @@ export default defineConfig({
   schema: "./src/db/schema/index.ts",
   out: "./drizzle",
   dbCredentials: {
-    url: process.env.DATABASE_URL ?? "postgres://support_agent:support_agent@localhost:55436/support_agent",
+    url: process.env.DATABASE_URL ?? "postgres://crew:crew@localhost:55436/crew",
   },
   strict: true,
   verbose: true,

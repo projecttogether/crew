@@ -8,8 +8,8 @@ import {
   REPLY_MODES,
   type Agent,
   type AgentInput,
-} from "@support-agent/shared/api/agents";
-import { PROVIDER_LABELS } from "@support-agent/shared/api/providers";
+} from "@crew/shared/api/agents";
+import { PROVIDER_LABELS } from "@crew/shared/api/providers";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";

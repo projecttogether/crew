@@ -1,5 +1,5 @@
 import { and, count, desc, eq, inArray, ne } from "drizzle-orm";
-import type { TestRun, TestRunItem, TestSchedule } from "@support-agent/shared/api/agents";
+import type { TestRun, TestRunItem, TestSchedule } from "@crew/shared/api/agents";
 import { config } from "../config";
 import type { Db, DbOrTx, Tx } from "../db/client";
 import { agents, agentTests, testRuns } from "../db/schema";

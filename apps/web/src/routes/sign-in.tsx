@@ -15,14 +15,14 @@ import { rootRoute } from "./root";
 
 const messages = defineMessages({
   en: {
-    description: "Configure the support agents of your organization.",
+    description: "Configure the AI agents of your organization.",
     signInWith: "Sign in with {name}",
     signInSso: "Sign in",
     noAccess: "This account has no access. Ask an admin to add your email address.",
     failed: "Sign-in failed. Try again.",
   },
   de: {
-    description: "Richte die Support-Agenten deiner Organisation ein.",
+    description: "Richte die KI-Agenten deiner Organisation ein.",
     signInWith: "Mit {name} anmelden",
     signInSso: "Anmelden",
     noAccess: "Dieses Konto hat keinen Zugang. Bitte eine Admin-Person, deine E-Mail-Adresse hinzuzufügen.",

@@ -1,7 +1,7 @@
 import { useId, useRef, useState, type FormEvent } from "react";
 import { ImagePlus, MessageSquarePlus, Send, X } from "lucide-react";
 import { toast } from "sonner";
-import type { AgentInput, AgentTestInput, PreviewResult } from "@support-agent/shared/api/agents";
+import type { AgentInput, AgentTestInput, PreviewResult } from "@crew/shared/api/agents";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";

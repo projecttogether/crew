@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { CircleCheck, CircleX } from "lucide-react";
-import type { CheckResult } from "@support-agent/shared/api/common";
+import type { CheckResult } from "@crew/shared/api/common";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { defineMessages, useT } from "@/i18n";
 

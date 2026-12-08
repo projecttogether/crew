@@ -10,8 +10,8 @@ import {
   type ProviderKind,
   type ProviderModels,
   type ProviderUpdate,
-} from "@support-agent/shared/api/providers";
-import type { CheckResult } from "@support-agent/shared/api/common";
+} from "@crew/shared/api/providers";
+import type { CheckResult } from "@crew/shared/api/common";
 import { getDb, type DbOrTx } from "../db/client";
 import { agents, providers } from "../db/schema";
 import { encryptSecret, secretHint } from "../core/crypto";

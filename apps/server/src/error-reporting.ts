@@ -1,12 +1,10 @@
 import * as Sentry from "@sentry/node";
-import { NO_DATA_COLLECTION, redactErrorReport } from "@support-agent/shared/error-reports";
+import { NO_DATA_COLLECTION, redactErrorReport } from "@crew/shared/error-reports";
 import { config, type Config } from "./config";
 
-/** The release in reports: SENTRY_RELEASE, else `support-agent@<APP_VERSION>` for the Deploy workflow's images. */
+/** The release in reports: SENTRY_RELEASE, else `crew@<APP_VERSION>` for the Deploy workflow's images. */
 export function errorReportRelease(settings: Pick<Config, "SENTRY_RELEASE" | "APP_VERSION">) {
-  return (
-    settings.SENTRY_RELEASE ?? (settings.APP_VERSION ? `support-agent@${settings.APP_VERSION}` : undefined)
-  );
+  return settings.SENTRY_RELEASE ?? (settings.APP_VERSION ? `crew@${settings.APP_VERSION}` : undefined);
 }
 
 /**
@@ -64,8 +62,5 @@ export function withErrorReportingSettings(indexHtml: string): string {
     environment: settings.SENTRY_ENVIRONMENT ?? settings.NODE_ENV,
     release: errorReportRelease(settings),
   }).replace(/[&"<>]/g, (character) => ATTRIBUTE_ESCAPES[character]!);
-  return indexHtml.replace(
-    "</head>",
-    `<meta name="support-agent-error-reporting" content="${content}" />\n</head>`,
-  );
+  return indexHtml.replace("</head>", `<meta name="crew-error-reporting" content="${content}" />\n</head>`);
 }

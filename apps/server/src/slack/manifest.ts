@@ -1,4 +1,4 @@
-import { OPTIONAL_BOT_SCOPES, REQUIRED_BOT_SCOPES } from "@support-agent/shared/api/slack";
+import { OPTIONAL_BOT_SCOPES, REQUIRED_BOT_SCOPES } from "@crew/shared/api/slack";
 import { config } from "../config";
 
 /**
@@ -7,7 +7,7 @@ import { config } from "../config";
  * same app signs people in to the admin interface.
  */
 export function slackManifest(name: string): Record<string, unknown> {
-  const appName = name.trim().slice(0, 35) || "Support Agent";
+  const appName = name.trim().slice(0, 35) || "Crew";
   return {
     display_information: {
       name: appName,

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { ChevronDown, ExternalLink, Save } from "lucide-react";
-import type { PreviewResult, RetrievedSource } from "@support-agent/shared/api/agents";
+import type { PreviewResult, RetrievedSource } from "@crew/shared/api/agents";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from "@/components/ui/card";

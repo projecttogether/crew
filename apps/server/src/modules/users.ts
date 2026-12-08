@@ -1,12 +1,7 @@
 import { Hono } from "hono";
 import { and, asc, count, desc, eq, ne, sql } from "drizzle-orm";
-import {
-  auditListQuerySchema,
-  userCreateSchema,
-  userUpdateSchema,
-  type User,
-} from "@support-agent/shared/api/users";
-import type { Role } from "@support-agent/shared/roles";
+import { auditListQuerySchema, userCreateSchema, userUpdateSchema, type User } from "@crew/shared/api/users";
+import type { Role } from "@crew/shared/roles";
 import { getDb, type Tx } from "../db/client";
 import { auditLog, sessions, users } from "../db/schema";
 import { audit } from "../core/audit";

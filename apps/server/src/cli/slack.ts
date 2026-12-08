@@ -1,4 +1,4 @@
-import { slackManifestQuerySchema, slackSettingsUpdateSchema } from "@support-agent/shared/api/slack";
+import { slackManifestQuerySchema, slackSettingsUpdateSchema } from "@crew/shared/api/slack";
 import { getStoredSlack } from "../core/settings";
 import { getDb } from "../db/client";
 import { parseWith } from "../http/errors";

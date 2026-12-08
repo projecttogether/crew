@@ -1,6 +1,6 @@
 # Contributing
 
-Support Agent is a Hono server and a React admin app in one repository (npm
+Crew is a Hono server and a React admin app in one repository (npm
 workspaces). `AGENTS.md` has the layout and the code rules;
 `docs/architecture.md` explains how the parts fit together. This file has
 the setup and the checks.
@@ -16,8 +16,13 @@ npm ci
 npm run dev
 ```
 
+Before the rename to Crew, the development stack was the Compose project
+`support-agent-dev` on the same ports. Stop it first (`docker compose -p
+support-agent-dev stop` keeps its volumes) and take the database and sign-in
+values of `.env.example` into `.env.local` again.
+
 Open http://localhost:5173 and sign in with `ada@example.org`, password
-`support-agent-dev` (an admin through `ADMIN_EMAILS`). The Keycloak admin
+`crew-dev` (an admin through `ADMIN_EMAILS`). The Keycloak admin
 console is at http://localhost:8096 (admin / admin).
 
 `npm run dev` starts the Vite dev server for the admin app and the server
@@ -57,14 +62,14 @@ columns with defaults, don't rename in place.
 
 Unit tests sit next to the code (`*.test.ts`). Integration tests
 (`*.int.test.ts`) get a fresh database (`TEST_DATABASE_URL`, default
-`support_agent_test` on the development PostgreSQL). Tests never call real
+`crew_test` on the development PostgreSQL). Tests never call real
 model providers or Slack: use `setLlmClientFactoryForTests` and stub
 `fetch`.
 
 ## Pull requests
 
 Write the title as one plain line of what changes. Label a pull request
-`breaking` when the people who run the support agent must act on it, and
+`breaking` when the people who run Crew must act on it, and
 describe the steps in it. Update the docs when behavior or configuration
 changes.
 
@@ -73,7 +78,7 @@ changes.
 Every commit on `main` that passes CI is built and deployed; there are no
 releases (`docs/deployment.md`, Builds and deploys). The Deploy workflow
 uploads the source maps to the Sentry project
-`projecttogether/support-agent` with the secret `SENTRY_AUTH_TOKEN`
+`projecttogether/crew` with the secret `SENTRY_AUTH_TOKEN`
 (Dockerfile); without the secret, it uploads nothing.
 
 ## Data, secrets and privacy

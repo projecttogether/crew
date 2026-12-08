@@ -1,6 +1,6 @@
 // npm audit for CI: fails on high and critical advisories in the production
 // dependencies, except those listed below. Each exception says why it does
-// not affect the support agent and when to look again; after that date it fails CI
+// not affect Crew and when to look again; after that date it fails CI
 // again. Moderate findings never fail CI (see .github/workflows/ci.yml).
 import { execFileSync } from "node:child_process";
 

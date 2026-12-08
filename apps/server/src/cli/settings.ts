@@ -1,5 +1,5 @@
 import { parseArgs, type ParseArgsOptionsConfig } from "node:util";
-import type { CheckResult } from "@support-agent/shared/api/common";
+import type { CheckResult } from "@crew/shared/api/common";
 import { operator, type Actor } from "../auth/principal";
 import { entityId } from "../http/json";
 import { UsageError, type CliIo } from "./io";

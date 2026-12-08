@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import type { Status } from "@support-agent/shared/api/status";
+import type { Status } from "@crew/shared/api/status";
 import { api } from "@/lib/api";
 
 export const statusQuery = {

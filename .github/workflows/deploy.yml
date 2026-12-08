@@ -29,11 +29,11 @@ concurrency:
   queue: max
 
 env:
-  IMAGE: ghcr.io/projecttogether/support-agent
+  IMAGE: ghcr.io/projecttogether/crew
   # Builds upload their source maps to this Sentry project when the secret
   # SENTRY_AUTH_TOKEN (an organization token) is set.
   SENTRY_ORG: projecttogether
-  SENTRY_PROJECT: support-agent
+  SENTRY_PROJECT: crew
 
 jobs:
   image:
@@ -82,7 +82,7 @@ jobs:
           ref: ${{ env.SHA }}
           persist-credentials: false
       # The app shows the commit as its version (Overview, My settings > About) and
-      # names its Sentry release after it (support-agent@<commit>).
+      # names its Sentry release after it (crew@<commit>).
       - name: Build and push the image
         if: steps.check.outputs.newest == 'true'
         env:

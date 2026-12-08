@@ -7,8 +7,8 @@ import {
   CircleMinus,
   Loader,
 } from "lucide-react";
-import type { Outcome } from "@support-agent/shared/api/agents";
-import type { BotState } from "@support-agent/shared/api/status";
+import type { Outcome } from "@crew/shared/api/agents";
+import type { BotState } from "@crew/shared/api/status";
 import { Badge } from "@/components/ui/badge";
 import { defineMessages, useT } from "@/i18n";
 import { cn } from "@/components/ui/utils";

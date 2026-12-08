@@ -1,6 +1,6 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import type { Outcome } from "@support-agent/shared/api/agents";
-import type { Exchange, ExchangeList } from "@support-agent/shared/api/exchanges";
+import type { Outcome } from "@crew/shared/api/agents";
+import type { Exchange, ExchangeList } from "@crew/shared/api/exchanges";
 import { api } from "@/lib/api";
 
 export type ExchangeFilters = {

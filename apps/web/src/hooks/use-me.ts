@@ -1,5 +1,5 @@
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
-import type { Me } from "@support-agent/shared/api/users";
+import type { Me } from "@crew/shared/api/users";
 import { api } from "@/lib/api";
 
 export const meQuery = { queryKey: ["me"] as const, queryFn: () => api.get<Me>("/me"), staleTime: 60_000 };

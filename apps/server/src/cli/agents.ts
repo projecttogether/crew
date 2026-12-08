@@ -1,4 +1,4 @@
-import { agentInputSchema, agentUpdateSchema } from "@support-agent/shared/api/agents";
+import { agentInputSchema, agentUpdateSchema } from "@crew/shared/api/agents";
 import { getDb } from "../db/client";
 import { parseJsonBody } from "../http/json";
 import { createAgent, deleteAgent, listAgents, loadAgent, updateAgent } from "../modules/agents";

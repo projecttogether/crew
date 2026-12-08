@@ -1,12 +1,12 @@
 {
-  "name": "support-agent",
-  "description": "ProjectTogether's open-source support agent for Slack",
+  "name": "crew",
+  "description": "ProjectTogether's open-source AI agents for Slack",
   "version": "0.0.0",
   "license": "Apache-2.0",
   "author": "ProjectTogether gGmbH",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/projecttogether/support-agent.git"
+    "url": "git+https://github.com/projecttogether/crew.git"
   },
   "private": true,
   "type": "module",
@@ -19,20 +19,20 @@
     "apps/*"
   ],
   "scripts": {
-    "dev": "npm run dev --workspace @support-agent/server & npm run dev --workspace @support-agent/web & wait",
-    "dev:server": "npm run dev --workspace @support-agent/server",
-    "dev:web": "npm run dev --workspace @support-agent/web",
-    "build": "npm run build --workspace @support-agent/web && npm run build --workspace @support-agent/server",
-    "start": "npm run start --workspace @support-agent/server",
+    "dev": "npm run dev --workspace @crew/server & npm run dev --workspace @crew/web & wait",
+    "dev:server": "npm run dev --workspace @crew/server",
+    "dev:web": "npm run dev --workspace @crew/web",
+    "build": "npm run build --workspace @crew/web && npm run build --workspace @crew/server",
+    "start": "npm run start --workspace @crew/server",
     "lint": "eslint . --max-warnings=0",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test": "npm run test --workspaces --if-present",
-    "test:integration": "npm run test:integration --workspace @support-agent/server",
-    "db:generate": "npm run db:generate --workspace @support-agent/server",
-    "db:migrate": "npm run db:migrate --workspace @support-agent/server",
-    "cli": "npm run --silent cli --workspace @support-agent/server --"
+    "test:integration": "npm run test:integration --workspace @crew/server",
+    "db:generate": "npm run db:generate --workspace @crew/server",
+    "db:migrate": "npm run db:migrate --workspace @crew/server",
+    "cli": "npm run --silent cli --workspace @crew/server --"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

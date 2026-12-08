@@ -1,4 +1,4 @@
-import type { RetrievedSource } from "@support-agent/shared/api/agents";
+import type { RetrievedSource } from "@crew/shared/api/agents";
 import type { ThreadMessage } from "./pipeline";
 
 /** Hand-written schemas: every property required and no others, as strict structured outputs need. */

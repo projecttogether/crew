@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { Lock, MoreHorizontal, Plus, Trash2, UserCheck, UserX, UsersRound } from "lucide-react";
 import { toast } from "sonner";
-import { ROLES, type Role } from "@support-agent/shared/roles";
-import type { User } from "@support-agent/shared/api/users";
+import { ROLES, type Role } from "@crew/shared/roles";
+import type { User } from "@crew/shared/api/users";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Page, PageHeader } from "@/components/ui/page";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/states";

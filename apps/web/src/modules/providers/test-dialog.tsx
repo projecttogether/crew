@@ -1,6 +1,6 @@
 import { useId, useState, type FormEvent } from "react";
 import { toast } from "sonner";
-import type { Provider } from "@support-agent/shared/api/providers";
+import type { Provider } from "@crew/shared/api/providers";
 import { CheckResultAlert } from "@/components/check-result";
 import { ModelCombobox } from "@/components/model-combobox";
 import { Button } from "@/components/ui/button";
