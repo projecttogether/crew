@@ -8,7 +8,9 @@ ProjectTogether's open-source AI agents for Slack. Each agent has a role:
   lets a person answer.
 - **Product Owner:** the agent knows one product from its GitHub repository.
   When someone mentions the bot, it reads the product's documents, code and
-  issues and answers with links to the lines and issues it used.
+  issues and answers with links to the lines and issues it used. It adds a
+  short note to a quiet thread when it can add something, and drafts GitHub
+  issues on request that anyone in the channel can create with one click.
 
 Admins set everything up in a web interface: the model providers and their
 API keys, where the knowledge comes from, and any number of agents, each
@@ -32,6 +34,13 @@ admin interface ──▶ PostgreSQL ◀── bot reloads agents and settings o
   files such as `docs/VISION.md` always, and more with read-only tools
   (list, search and read files, search issues). Public repositories work
   without setup; private ones need a GitHub App.
+- **Thread notes:** a Product Owner reads threads that went quiet and adds
+  at most one note, only when it adds something (one cheap model call
+  decides first).
+- **Issue drafts:** asked for an issue, a Product Owner looks for an existing
+  one, or drafts a feature request, bug report or documentation change.
+  Anyone in the channel creates it with a button; it is created once, and
+  only after that click.
 - **Model providers:** Anthropic, OpenAI, Mistral AI, and any
   OpenAI-compatible API (Azure OpenAI, a self-hosted vLLM or Ollama). Each
   agent has a main model and an optional fallback model on another provider.

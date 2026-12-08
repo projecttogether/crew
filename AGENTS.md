@@ -3,7 +3,8 @@
 Crew is ProjectTogether's open-source app for AI agents with roles in Slack:
 support agents answer questions in Slack channels from knowledge sources
 (HTTP search APIs); Product Owner agents answer mentions from their product's
-GitHub repository with read-only tools. Answers link to their sources. Admins
+GitHub repository with read-only tools, add notes to quiet threads and draft
+issues that people create with a button. Answers link to their sources. Admins
 configure providers, knowledge sources, Slack, GitHub and agents in a web
 admin interface. User documentation is in `docs/`;
 contributor setup is in `CONTRIBUTING.md`; how it works inside is in
@@ -47,7 +48,7 @@ apps/server/src/
   agent/           pipeline: role dispatch; support (triage → search → answer); product-owner (tool loop with
                    repo-tools); model-caller, reply, prompts, Slack formatting, runtime loading
   bot/             Socket Mode process (stop, resuming after a restart), message handler, Slack port,
-                   config store, maintenance, scheduled test runs
+                   config store, maintenance, scheduled test runs, thread watching, button clicks
   slack/           Web API helpers, app manifest
 apps/web/src/      admin app; components/ui/ the components and the frame, modules/<area> the pages
 packages/shared/src/api/  request and response schemas
@@ -88,6 +89,11 @@ scripts/           build helpers, the dependency audit, the public repository ch
   limited to the agent's own repository; their results are marked as data in
   the prompt. Add no tool that writes or reaches another repository without
   a review of the prompt-injection risk ([Architecture](docs/architecture.md)).
+- **Writes to GitHub only after a person's click:** the model drafts, people
+  decide. An issue is created only by a click on its draft's button
+  (`bot/interactions.ts`), under a conditional status update so that it is
+  created once, with a token that may only write issues; never by the model,
+  a tool or a retry by itself.
 - **Environment variables:** document each in `docs/configuration.md`. An
   app setting (not one of the server settings in `docs/deployment.md`,
   Settings) also needs a line in the Deploy workflow's `SETTINGS`.

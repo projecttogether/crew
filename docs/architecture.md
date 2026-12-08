@@ -9,12 +9,12 @@ in [AGENTS.md](../AGENTS.md).
 One Docker image runs every process; `APP_ROLE` (the image's command) picks
 the role:
 
-| Role      | Runs                                                                                                 |
-| --------- | ---------------------------------------------------------------------------------------------------- |
-| `web`     | The admin interface: the React app, its API under `/api/v1`, sign-in.                                |
-| `bot`     | The Slack bot: one Socket Mode connection, the answering pipeline, maintenance, scheduled test runs. |
-| `all`     | Both in one process (simplest setup, one container).                                                 |
-| `migrate` | Applies the database migrations, then exits.                                                         |
+| Role      | Runs                                                                                                                               |
+| --------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `web`     | The admin interface: the React app, its API under `/api/v1`, sign-in.                                                              |
+| `bot`     | The Slack bot: one Socket Mode connection, the answering pipeline, thread checks, button clicks, maintenance, scheduled test runs. |
+| `all`     | Both in one process (simplest setup, one container).                                                                               |
+| `migrate` | Applies the database migrations, then exits.                                                                                       |
 
 `compose.yaml` runs `web` and `bot` as separate containers, so the bot keeps
 answering while the admin interface is down or being deployed.
@@ -88,19 +88,21 @@ status are tables.
 
 Steps 4 to 6 are a support agent's; a Product Owner works differently
 ([below](#product-owner-agents)). The test console, saved tests and
-`cli tests run` run steps 4 to 7 through the same code (`runPipeline`, then
-`replyFor`), without Slack.
+`cli tests run` run steps 4 to 7 through the same code (`simulate`, then
+`replyFor`), without Slack: a Product Owner's message without a mention
+goes through the thread check ([below](#watching-threads)) as in Slack.
 
 ## Product Owner agents
 
 An agent's role (`support` or `product_owner`) decides what `runPipeline`
 does. A Product Owner knows one product from its GitHub repository:
 
-- **When it answers:** only when someone mentions the bot, top-level or in a
+- **When it answers:** when someone mentions the bot, top-level or in a
   thread (step 2). Its reply mode, follow-up and headline settings are
   ignored; it never stays silent on purpose. Outcomes are `answered`,
-  `no_answer` (escalation message or silence, as for support agents) and
-  `error`.
+  `no_answer` (escalation message or silence, as for support agents),
+  `drafted` ([issue drafts](#issue-drafts)) and `error`. Unasked, it may add
+  one note to a thread that went quiet ([watching threads](#watching-threads)).
 - **Snapshot** (`github/snapshot.ts`): the newest commit of the default
   branch, downloaded as a tarball (`redirect: manual`; the download URL is
   fetched without the token) and unpacked in memory. Only text files are
@@ -113,6 +115,8 @@ does. A Product Owner knows one product from its GitHub repository:
 - **Access** (`github/app-auth.ts`): with the GitHub App set up (Admin ›
   GitHub), an installation token for that one repository, with `contents:
 read` and `issues: read`, cached until 5 minutes before it expires.
+  Creating an issue takes a token of its own with only `issues: write` and
+  `metadata: read`.
   Without the App, or when the App is not installed on the repository,
   public repositories are read anonymously (GitHub's limit is 60 requests
   per hour per address).
@@ -135,13 +139,95 @@ read` and `issues: read`, cached until 5 minutes before it expires.
   issue URLs. Links in the answer stay links only when their URL appears in
   the files or issues the agent read, or in its instructions.
 
+### Watching threads
+
+`bot/thread-watch.ts` and `agent/thread-check.ts`; per agent with **Watch
+threads** (on for a new Product Owner).
+
+- **Recording:** every person's message in the agent's channels (top-level
+  or reply; no bots, no edits, not the bot's own, at most 15 minutes old)
+  marks its thread in `thread_watches`: ids and times, no text. A top-level
+  message without replies is a thread of its own.
+- **Due:** quiet for 10 minutes, messages newer than the last check, the
+  last one at most 7 days old, no note yet, and the agent has not spoken
+  there: no exchange of the agent in the thread that is pending, answered,
+  without an answer, a draft or a note, or that has a reply.
+- **Claims:** every minute the bot claims due threads in one transaction
+  (`FOR UPDATE SKIP LOCKED`, then `claimed_at`), as many as
+  `BOT_CONCURRENCY` has room for, and queues their checks with the answers.
+  A claim older than 15 minutes counts as abandoned, so a thread whose
+  process stopped is checked again; a check that starts while the bot stops
+  gives its claim back. Two bot processes never check a thread at the same
+  time.
+- **Check:** the bot reads the thread (`conversations.replies`: the first
+  message and the newest replies, 100 in all; no images). A thread where
+  the bot posted or was mentioned is marked as checked without a model call
+  (a mention gets its answer). Authors become "person 1", "person 2", …,
+  also where they are mentioned. Then the **gate**: one JSON call with the
+  context files and the thread, no tools, decides `speak` and gives a short
+  reason; most threads end here. Only when it speaks, the **note**: the tool
+  loop as for a mention, ending in a note of about 120 words in the
+  thread's language, or `silent`. A note on a concrete feature request or
+  bug ends with the offer to draft an issue. Both use the agent's model and
+  fallback.
+- **Order:** the outcome (`note`, `silent` or `error`) is stored as an
+  exchange, and the thread as checked, in one transaction (which also
+  checks that the agent did not speak meanwhile) before the note is posted;
+  then the reply's timestamp and `noted_at`. The exchange's message ts is
+  the newest person message the check read. A thread with a mention of the
+  bot is never checked, so that ts is never a mention's, and a note never
+  takes the exchange of an answer (exchanges stay unique per message). A
+  restart never posts a note twice; a note that could not be posted becomes
+  an `error` and an alert.
+
+### Issue drafts
+
+`agent/issue-drafts.ts` and `bot/interactions.ts`.
+
+- **Asking:** when a mention asks for an issue (any wording or language),
+  the agent searches the repository's issues first (a draft without a search
+  goes back to the model once) and answers with an existing issue that
+  covers it. Otherwise `final_answer` returns `draft_issue`: the kind
+  (`feature`, `bug` or `documentation`), an English title (at most 80
+  characters) and body with sections by kind. The code removes Slack
+  mentions and links to anything the agent did not read, and lists the
+  links of the cited refs; the footer "Drafted by Crew from a Slack
+  conversation: <thread permalink>" is added when the issue is created.
+- **Posting:** the draft (`issue_drafts`, status `open`) and the exchange's
+  outcome `drafted` are stored in one transaction, then the draft is posted
+  in the thread with Block Kit: kind and title, the body (cut to about 2,800
+  characters; GitHub gets all of it), who can create it and where it will be
+  public, and the buttons **Create issue** and **Cancel** (their value is the
+  draft's ID). Without the GitHub App (the repository is read anonymously)
+  there are no buttons.
+- **Clicks:** Socket Mode delivers `interactive` envelopes (the manifest
+  turns interactivity on; no request URL). The bot acknowledges at once and
+  handles `block_actions`; the draft must belong to the click's channel and
+  message. **Create** moves it `open → creating` with a conditional update,
+  so a second click or a second bot process changes nothing; creates the
+  issue (one request, never retried) with the label `enhancement`, `bug` or
+  `documentation`; stores `created` with number and URL; and replaces the
+  message with "Created #N title by @person". A failure stores `failed`
+  with the GitHub error code, shows the reason (for permissions, what an
+  admin can do) and **Try again** (`failed → creating`). **Cancel**:
+  `open` or `failed → cancelled`. This is the only place Crew writes to
+  GitHub, and only after a person's click.
+- **Restarts:** a stop waits for clicks in progress as for answers. A draft
+  still `creating` from a process before this one becomes `failed` (code
+  `interrupted`) at the next start, with the hint to check the repository's
+  issues before trying again; it is never created again by itself.
+
+### Saved tests
+
 A run of all saved tests (`modules/test-runs.ts`) gets its `test_runs` row
 first; four tests run at a time, each finished one adds to the row's counts,
 and the end stores every test's verdict (question, outcome, failure, whether
 the expected page was found and cited and the evidence found; no answers) to
 compare runs later. An answer test passes when it cites the expected page or
 says every phrase of `mustSay` (`judge` in `modules/agents.ts`); `evidence`
-only counts whether the search gave the model the answer.
+only counts whether the search gave the model the answer. A Product Owner's
+"posts a note" and "drafts an issue" tests pass on that outcome; nothing is
+created on GitHub.
 **Run all** runs in the web process in the background, `cli tests run` in
 the command's process, and scheduled runs in the bot (`bot/scheduled-tests.ts`):
 every hour, the bot starts the runs that are due, one agent after the other,
@@ -220,7 +306,9 @@ lost across it:
 
 What is left: a process killed in the moment between storing the outcome
 and Slack taking the reply loses that one reply; it is never posted twice.
-Messages older than 15 minutes get no late answer (step 2).
+Messages older than 15 minutes get no late answer (step 2). Thread checks
+and issue drafts keep the same order ([watching threads](#watching-threads),
+[issue drafts](#issue-drafts)).
 
 ## Data and privacy
 
@@ -233,10 +321,25 @@ Messages older than 15 minutes get no late answer (step 2).
   Outcome, sources, model, timings and tokens stay for a year.
 - **Test runs** keep each saved test's question and verdict, without
   answers, until the agent is deleted.
+- **Thread watches** hold ids and times, no text; a watch goes 7 days after
+  its thread's last message. A check's exchange keeps the thread (authors as
+  "person 1", …) as its question, under the retention period like other
+  texts.
+- **Issue drafts** keep their title and body for the retention period, at
+  least a day so that they can still be created (with retention 0, until
+  they are created or cancelled); ids, status and the issue's number stay a
+  year.
 - **Logs and error reports** carry identifiers, never message texts or keys.
 - **Model providers** receive the question, the thread and the passages
   found; for Product Owners also the repository's files and issues the agent
-  reads. Choose providers your organization allows for that data.
+  reads. With **Watch threads** on, every thread of a Product Owner's
+  channels that goes quiet is sent to the agent's model (the gate), not
+  only messages that mention it. Choose providers your organization allows
+  for that data.
+- **Public issues:** a created issue is public in a public repository. The
+  prompt forbids names, personal data and internal details, and the code
+  removes Slack mentions and unread links; a person reads the draft before
+  clicking **Create issue**.
 - **Prompt injection:** retrieved passages and Slack messages are marked as
   data. They can still influence search queries and answers. A support
   agent's model cannot choose a search destination or run other tools.
