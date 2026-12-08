@@ -279,7 +279,9 @@ export async function repositoryStatus(repo: GithubRepository): Promise<Reposito
   } catch (caught) {
     error = caught instanceof GithubError ? caught.message : "Could not read the repository";
   }
-  const entry = cache.get(keyOf(repo));
+  const found = cache.get(keyOf(repo));
+  // Another GitHub App's entry (the App changed meanwhile) says nothing about this access.
+  const entry = found?.appId === (repo.credentials?.appId ?? null) ? found : undefined;
   const snapshot = entry?.snapshot ?? null;
   return {
     repository: `${repo.owner}/${repo.name}`,

@@ -109,6 +109,22 @@ describe("runToolLoop", () => {
     expect(requests[3]!.request.tools.map((tool) => tool.name)).toEqual([FINAL_ANSWER]);
   });
 
+  it("starts no request a minute after the time is up", async () => {
+    let clock = 0;
+    const slow: LoopTool = {
+      ...echo,
+      async run() {
+        clock += 300_000;
+        return "done";
+      },
+    };
+    const requests = fakeModels({ Main: [{ toolCalls: [call("s", "echo", {})] }] });
+    await expect(
+      runToolLoop({ caller: caller(), system: "S", content, tools: [slow], final, now: () => clock }),
+    ).rejects.toMatchObject({ code: "timeout" });
+    expect(requests).toHaveLength(1);
+  });
+
   it("runs no tool in a turn that offers only final_answer", async () => {
     const unknown = Array.from({ length: 3 }, (_, index) => ({ toolCalls: [call(`u${index}`, "nope", {})] }));
     fakeModels({

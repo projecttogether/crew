@@ -9,6 +9,8 @@ export const FINAL_ANSWER = "final_answer";
 export const MAX_TOOL_CALLS = 12;
 /** Time for one message's tool loop; each model request keeps its own timeout. */
 export const MAX_LOOP_MS = 150_000;
+/** After MAX_LOOP_MS, the time in which the model may still start its last answer. */
+const FINAL_MS = 60_000;
 
 /** A read-only tool the model may call. `run` returns its result as text, or throws a ToolInputError. */
 export type LoopTool = ToolDefinition & { run(input: unknown): Promise<string> };
@@ -75,6 +77,7 @@ export async function runToolLoop<T>(options: ToolLoopOptions<T>): Promise<ToolL
     // After the budget: at most two nudges, one correction and one last answer.
     if (turns >= maxCalls + 4)
       throw new LlmError("invalid_output", "The model did not return a usable answer");
+    if (now() >= deadline + FINAL_MS) throw new LlmError("timeout", "The model took too long to answer");
     // Turns count too: calls to unknown tools use no budget otherwise.
     const open = budgetLeft() && turns < maxCalls;
     turns += 1;
