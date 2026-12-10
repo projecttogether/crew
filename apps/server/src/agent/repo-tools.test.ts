@@ -1,13 +1,17 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { clearInstallationTokensForTests } from "../github/app-auth";
+import { GithubError } from "../github/client";
 import type { Snapshot } from "../github/snapshot";
-import { RefBook, repositoryTools, describeCall, MAX_READ_CHARS } from "./repo-tools";
+import { testAppKey } from "../test/github";
+import { RefBook, repositoryTools, describeCall, MAX_READ_CHARS, sinceOf } from "./repo-tools";
+import type { LoadedRepository } from "./repositories";
 import { ToolInputError } from "./tool-loop";
 
 const COMMIT = "abcdef0123456789abcdef0123456789abcdef01";
 
-function snapshot(files: Record<string, string>): Snapshot {
+function snapshot(files: Record<string, string>, repository = "example-org/app"): Snapshot {
   return {
-    repository: "example-org/app",
+    repository,
     commit: COMMIT,
     branch: "main",
     fetchedAt: new Date(),
@@ -18,14 +22,45 @@ function snapshot(files: Record<string, string>): Snapshot {
   };
 }
 
-function toolsFor(files: Record<string, string>) {
-  const snap = snapshot(files);
-  const refs = new RefBook(snap);
-  const tools = repositoryTools({ owner: "example-org", name: "app", credentials: null }, snap, refs);
-  const run = (name: string, input: unknown) => tools.find((tool) => tool.name === name)!.run(input);
-  return { refs, run };
+function loaded(
+  repository: string,
+  files: Record<string, string> | null,
+  credentials: { appId: string; privateKey: string } | null = null,
+): LoadedRepository {
+  const [owner, name] = repository.split("/") as [string, string];
+  return {
+    repo: { owner, name, credentials, contextFiles: [] },
+    snapshot: files ? snapshot(files, repository) : null,
+    error: files ? null : new GithubError("not_found", `${repository} was not found`),
+  };
 }
 
+function toolsWith(repositories: LoadedRepository[]) {
+  const refs = new RefBook("example-org/app");
+  const tools = repositoryTools(repositories, refs);
+  const run = (name: string, input: unknown) => tools.find((tool) => tool.name === name)!.run(input);
+  return { refs, run, tools };
+}
+
+function toolsFor(files: Record<string, string>) {
+  return toolsWith([loaded("example-org/app", files)]);
+}
+
+/** Answers GitHub requests by "METHOD url" (the query string included); unknown ones get a 404. */
+function github(routes: Record<string, () => Response>) {
+  const urls: string[] = [];
+  vi.stubGlobal("fetch", async (input: string | URL, init?: RequestInit) => {
+    const url = String(input);
+    urls.push(url);
+    const route = routes[`${init?.method ?? "GET"} ${url}`];
+    return route ? route() : new Response("{}", { status: 404 });
+  });
+  return urls;
+}
+
+const API = "https://api.github.com";
+
+beforeEach(() => clearInstallationTokensForTests());
 afterEach(() => vi.unstubAllGlobals());
 
 describe("paths", () => {
@@ -166,6 +201,328 @@ describe("search_issues", () => {
   });
 });
 
+describe("several repositories", () => {
+  const two = () =>
+    toolsWith([
+      loaded("example-org/app", { "README.md": "app" }),
+      loaded("example-org/content", { "docs/deploy.md": "one\ntwo\n" }),
+    ]);
+
+  it("offers a repository parameter only when there is more than one", () => {
+    const one = toolsFor({}).tools.find((tool) => tool.name === "read_file")!;
+    expect(one.inputSchema).not.toHaveProperty("properties.repository");
+    const read = two().tools.find((tool) => tool.name === "read_file")!;
+    expect(read.inputSchema).toMatchObject({
+      properties: { repository: { enum: ["example-org/app", "example-org/content"] } },
+    });
+  });
+
+  it("reads another repository's files, with its own permalinks, and the product repository by default", async () => {
+    const { run, refs } = two();
+    expect(await run("read_file", { path: "README.md" })).toBe("ref F1: README.md, lines 1–1 of 1\n1| app");
+    expect(await run("read_file", { path: "docs/deploy.md", repository: "Example-Org/Content" })).toBe(
+      "ref F2: docs/deploy.md in example-org/content, lines 1–2 of 2\n1| one\n2| two",
+    );
+    expect(refs.sources[1]).toMatchObject({
+      ref: "F2",
+      knowledgeSourceName: "example-org/content",
+      title: "example-org/content: docs/deploy.md",
+      url: `https://github.com/example-org/content/blob/${COMMIT}/docs/deploy.md#L1-L2`,
+    });
+    await expect(run("read_file", { path: "docs/deploy.md" })).rejects.toThrow(/no text file/);
+    expect(await run("list_files", { repository: "example-org/content" })).toBe(
+      "1 files in example-org/content:\ndocs/deploy.md",
+    );
+  });
+
+  it("refuses repositories that are not the agent's, and names one it could not read", async () => {
+    const { run } = toolsWith([loaded("example-org/app", {}), loaded("example-org/private", null)]);
+    await expect(run("list_files", { repository: "other/repo" })).rejects.toThrow(
+      'Unknown repository "other/repo". Use one of: example-org/app, example-org/private.',
+    );
+    await expect(run("search_code", { query: "x", repository: "example-org/private" })).rejects.toThrow(
+      "example-org/private could not be read: example-org/private was not found",
+    );
+  });
+
+  it("gives another repository's issues refs with its name", async () => {
+    const urls = github({
+      [`GET ${API}/search/issues?per_page=10&q=${encodeURIComponent("repo:example-org/content is:issue deploy")}`]:
+        () =>
+          Response.json({
+            total_count: 1,
+            items: [
+              {
+                number: 7,
+                title: "Deploy fails",
+                state: "closed",
+                html_url: "https://github.com/example-org/content/issues/7",
+                repository_url: "https://api.github.com/repos/example-org/content",
+                body: "",
+              },
+            ],
+          }),
+    });
+    const { run, refs } = two();
+    expect(await run("search_issues", { query: "deploy", repository: "example-org/content" })).toBe(
+      "ref example-org/content#7: example-org/content#7 [closed] Deploy fails\nhttps://github.com/example-org/content/issues/7\n(no description)",
+    );
+    expect(urls).toHaveLength(1);
+    expect(refs.sources[0]).toMatchObject({
+      ref: "example-org/content#7",
+      title: "example-org/content#7 Deploy fails",
+    });
+  });
+});
+
+describe("list_pull_requests", () => {
+  const pull = (number: number, fields: Record<string, unknown>) => ({
+    number,
+    title: `Change ${number}`,
+    state: "closed",
+    html_url: `https://github.com/example-org/app/pull/${number}`,
+    user: { login: "dev-one" },
+    labels: [{ name: "enhancement" }],
+    body: "Adds <!-- template --> the   thing.",
+    created_at: "2026-12-01T08:00:00Z",
+    updated_at: "2026-12-09T10:00:00Z",
+    closed_at: null,
+    merged_at: null,
+    base: { ref: "main" },
+    ...fields,
+  });
+
+  it("lists merged pull requests since a time, newest updates first", async () => {
+    const urls = github({
+      [`GET ${API}/repos/example-org/app/pulls?state=closed&sort=updated&direction=desc&per_page=50`]: () =>
+        Response.json([
+          pull(56, { merged_at: "2026-12-10T06:53:59Z", closed_at: "2026-12-10T06:53:59Z" }),
+          pull(55, { closed_at: "2026-12-09T12:00:00Z" }),
+          pull(40, { merged_at: "2026-12-07T09:00:00Z", closed_at: "2026-12-07T09:00:00Z" }),
+        ]),
+    });
+    const { run, refs } = toolsFor({});
+    const listed = await run("list_pull_requests", { state: "merged", since: "2026-12-08T08:00:00Z" });
+    expect(urls).toHaveLength(1);
+    expect(listed).toBe(
+      "1 merged pull requests since 2026-12-08 08:00 UTC:\n\nref P56: #56 [merged 2026-12-10 06:53 UTC] Change 56\nby dev-one · into main · labels: enhancement\nhttps://github.com/example-org/app/pull/56\nAdds the thing.",
+    );
+    expect(refs.sources).toMatchObject([
+      { ref: "P56", title: "#56 Change 56", url: "https://github.com/example-org/app/pull/56" },
+    ]);
+    expect(await run("list_pull_requests", { state: "closed" })).toContain(
+      "ref P55: #55 [closed 2026-12-09 12:00 UTC]",
+    );
+  });
+
+  it("searches pull requests by words with GitHub's search", async () => {
+    const q = "repo:example-org/app is:pr is:open sentry";
+    const urls = github({
+      [`GET ${API}/search/issues?per_page=30&sort=updated&order=desc&q=${encodeURIComponent(q)}`]: () =>
+        Response.json({
+          items: [
+            {
+              ...pull(60, { state: "open", draft: true }),
+              repository_url: "https://api.github.com/repos/example-org/app",
+              pull_request: { merged_at: null },
+            },
+          ],
+        }),
+    });
+    const { run } = toolsFor({});
+    expect(await run("list_pull_requests", { state: "open", query: "sentry repo:other/x" })).toContain(
+      "ref P60: #60 [draft, opened 2026-12-01 08:00 UTC, updated 2026-12-09 10:00 UTC] Change 60",
+    );
+    expect(urls).toHaveLength(1);
+  });
+
+  it("rejects a since it cannot read", async () => {
+    const { run } = toolsFor({});
+    await expect(run("list_pull_requests", { since: "last week" })).rejects.toThrow(/since: use a date/);
+    expect(sinceOf("2026-12-08")?.toISOString()).toBe("2026-12-08T00:00:00.000Z");
+    expect(sinceOf(" ")).toBeNull();
+  });
+});
+
+describe("list_releases", () => {
+  it("lists published releases with their notes, without drafts", async () => {
+    github({
+      [`GET ${API}/repos/example-org/app/releases?per_page=15`]: () =>
+        Response.json([
+          { tag_name: "v1.1.0", name: "v1.1.0", draft: true, published_at: null },
+          {
+            tag_name: "v1.0.0",
+            name: "First release",
+            prerelease: false,
+            published_at: "2026-12-10T03:27:00Z",
+            html_url: "https://github.com/example-org/app/releases/tag/v1.0.0",
+            body: "## Changes\n- One",
+          },
+          { tag_name: "v0.9.0", published_at: "2026-11-01T00:00:00Z" },
+        ]),
+    });
+    const { run, refs } = toolsFor({});
+    expect(await run("list_releases", { since: "2026-12-01" })).toBe(
+      '1 releases since 2026-12-01 00:00 UTC:\n\nref R1: v1.0.0 "First release" [published 2026-12-10 03:27 UTC]\nhttps://github.com/example-org/app/releases/tag/v1.0.0\n## Changes - One',
+    );
+    expect(refs.sources).toMatchObject([{ ref: "R1", title: "v1.0.0" }]);
+  });
+});
+
+describe("list_workflow_runs", () => {
+  it("finds a workflow by name and lists its runs since a time", async () => {
+    const created = encodeURIComponent(">=2026-12-08T08:00:00Z");
+    const urls = github({
+      [`GET ${API}/repos/example-org/app/actions/workflows?per_page=100`]: () =>
+        Response.json({
+          workflows: [
+            { id: 1, name: "Checks", path: ".github/workflows/checks.yml" },
+            { id: 2, name: "Deploy", path: ".github/workflows/deploy.yml" },
+          ],
+        }),
+      [`GET ${API}/repos/example-org/app/actions/workflows/2/runs?per_page=30&created=${created}`]: () =>
+        Response.json({
+          total_count: 1,
+          workflow_runs: [
+            {
+              id: 900,
+              name: "Deploy",
+              display_title: "docs: Update",
+              run_number: 57,
+              event: "workflow_run",
+              status: "completed",
+              conclusion: "success",
+              head_branch: "main",
+              head_sha: "1234567890abcdef",
+              run_started_at: "2026-12-10T07:52:26Z",
+              updated_at: "2026-12-10T07:55:30Z",
+              html_url: "https://github.com/example-org/app/actions/runs/900",
+            },
+          ],
+        }),
+    });
+    const { run, refs } = toolsFor({});
+    expect(await run("list_workflow_runs", { workflow: "deploy.yml", since: "2026-12-08T08:00:00Z" })).toBe(
+      '1 workflow runs of "Deploy" since 2026-12-08 08:00 UTC:\n\nref W1: Deploy #57 [success] docs: Update\ntrigger workflow_run · branch main · commit 1234567 · started 2026-12-10 07:52 UTC · took 3 min\nhttps://github.com/example-org/app/actions/runs/900',
+    );
+    expect(urls).toHaveLength(2);
+    expect(refs.sources).toMatchObject([{ ref: "W1", title: "Deploy #57" }]);
+    expect(await run("list_workflow_runs", { workflow: "release" })).toBe(
+      'No workflow matches "release". Workflows: Checks (checks.yml), Deploy (deploy.yml).',
+    );
+  });
+});
+
+describe("list_deployments", () => {
+  it("lists deployments with their newest state", async () => {
+    github({
+      [`GET ${API}/repos/example-org/app/deployments?per_page=20`]: () =>
+        Response.json([
+          {
+            id: 2,
+            environment: "staging",
+            ref: "main",
+            sha: "abcdef1234",
+            created_at: "2026-12-10T07:52:51Z",
+          },
+          {
+            id: 1,
+            environment: "production",
+            ref: "v1.0.0",
+            sha: "1111111aaaa",
+            created_at: "2026-12-10T03:27:57Z",
+          },
+        ]),
+      [`GET ${API}/repos/example-org/app/deployments/2/statuses?per_page=1`]: () =>
+        Response.json([
+          {
+            state: "success",
+            environment_url: "https://staging.example.org",
+            log_url: "https://github.com/example-org/app/actions/runs/901/job/1",
+          },
+        ]),
+      [`GET ${API}/repos/example-org/app/deployments/1/statuses?per_page=1`]: () =>
+        new Response("{}", { status: 500 }),
+    });
+    const { run, refs } = toolsFor({});
+    expect(await run("list_deployments", {})).toBe(
+      "2 deployments:\n\nref D1: staging ← main (commit abcdef1) [success] 2026-12-10 07:52 UTC\nenvironment: https://staging.example.org\nhttps://github.com/example-org/app/actions/runs/901/job/1\n\nref D2: production ← v1.0.0 (commit 1111111) [unknown] 2026-12-10 03:27 UTC",
+    );
+    expect(refs.sources).toMatchObject([
+      {
+        ref: "D1",
+        title: "staging ← main",
+        url: "https://github.com/example-org/app/actions/runs/901/job/1",
+      },
+      { ref: "D2", url: null },
+    ]);
+  });
+
+  it("points to workflow runs when a repository has no deployments", async () => {
+    github({ [`GET ${API}/repos/example-org/app/deployments?per_page=20`]: () => Response.json([]) });
+    const { run } = toolsFor({});
+    expect(await run("list_deployments", {})).toBe(
+      "No deployments. The repository may deploy without GitHub deployments: see list_workflow_runs.",
+    );
+  });
+});
+
+describe("GitHub App permissions", () => {
+  const credentials = { appId: "1", privateKey: testAppKey().privateKey };
+  const token = (status: number) => () =>
+    status === 201
+      ? Response.json({ token: "t", expires_at: "2099-01-01T00:00:00Z" }, { status })
+      : new Response("{}", { status });
+
+  it("reads a public repository anonymously when the App lacks the permission", async () => {
+    const authorizations: (string | null)[] = [];
+    vi.stubGlobal("fetch", async (input: string | URL, init?: RequestInit) => {
+      const url = String(input);
+      const headers = (init?.headers ?? {}) as Record<string, string>;
+      if (url.endsWith("/installation")) return Response.json({ id: 5 });
+      if (url.endsWith("/access_tokens")) return token(422)();
+      authorizations.push(headers.authorization ?? null);
+      return Response.json([]);
+    });
+    const { run } = toolsWith([loaded("example-org/app", {}, credentials)]);
+    expect(await run("list_releases", {})).toBe("No releases.");
+    expect(authorizations).toEqual([null]);
+  });
+
+  it("names the missing permission when the anonymous read finds nothing", async () => {
+    vi.stubGlobal("fetch", async (input: string | URL) => {
+      const url = String(input);
+      if (url.endsWith("/installation")) return Response.json({ id: 5 });
+      if (url.endsWith("/access_tokens")) return token(422)();
+      return new Response("{}", { status: 404 });
+    });
+    const { run } = toolsWith([loaded("example-org/app", {}, credentials)]);
+    await expect(run("list_workflow_runs", {})).rejects.toThrow(
+      "Could not list the workflow runs: The GitHub App lacks a permission on example-org/app (actions: read).",
+    );
+  });
+
+  it("asks for a token with only the tool's permission", async () => {
+    const bodies: unknown[] = [];
+    vi.stubGlobal("fetch", async (input: string | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith("/installation")) return Response.json({ id: 5 });
+      if (url.endsWith("/access_tokens")) {
+        bodies.push(JSON.parse(String(init?.body)));
+        return token(201)();
+      }
+      return Response.json([]);
+    });
+    const { run } = toolsWith([loaded("example-org/app", {}, credentials)]);
+    await run("list_pull_requests", {});
+    await run("list_deployments", {});
+    expect(bodies).toEqual([
+      { repositories: ["app"], permissions: { pull_requests: "read" } },
+      { repositories: ["app"], permissions: { deployments: "read" } },
+    ]);
+  });
+});
+
 it("describes calls for the conversation log", () => {
   expect(describeCall({ name: "read_file", input: { path: "README.md", start_line: 3 } })).toBe(
     "read_file README.md 3-",
@@ -174,4 +531,16 @@ it("describes calls for the conversation log", () => {
     'search_code "Planetary" in src/',
   );
   expect(describeCall({ name: "list_files", input: {} })).toBe("list_files /");
+  expect(
+    describeCall({
+      name: "list_pull_requests",
+      input: { state: "merged", since: "2026-12-08", repository: "example-org/content" },
+    }),
+  ).toBe("list_pull_requests merged since 2026-12-08 in example-org/content");
+  expect(describeCall({ name: "list_workflow_runs", input: { workflow: "Deploy" } })).toBe(
+    'list_workflow_runs "Deploy"',
+  );
+  expect(describeCall({ name: "list_deployments", input: { environment: "production" } })).toBe(
+    "list_deployments production",
+  );
 });

@@ -17,6 +17,7 @@ import {
   type ReplyMode,
   type TestCase,
 } from "@crew/shared/api/agents";
+import type { RepositoryStatusList } from "@crew/shared/api/github";
 import { getDb, type DbOrTx, type Tx } from "../db/client";
 import {
   agentChannels,
@@ -39,6 +40,7 @@ import { linkedPages, pageOf, replyFor } from "../agent/reply";
 import { runThreadCheck } from "../agent/thread-check";
 import { draftText } from "../agent/issue-drafts";
 import { emptyResult } from "../agent/results";
+import { agentRepositories } from "../agent/repositories";
 import { repositoryStatus } from "../github/snapshot";
 import { channelNames } from "../slack/web";
 import { isoRequired, iso } from "./util";
@@ -86,6 +88,7 @@ async function toAgents(db: DbOrTx, rows: Row[]): Promise<Agent[]> {
     knowledgeSourceIds: links.filter((link) => link.agentId === row.id).map((link) => link.knowledgeSourceId),
     githubRepository: row.githubRepository,
     contextFiles: row.contextFiles,
+    additionalRepositories: row.additionalRepositories,
     watchThreads: row.watchThreads,
     version: row.version,
     createdAt: isoRequired(row.createdAt),
@@ -206,6 +209,7 @@ function columns(input: AgentInput) {
     // A support agent keeps no repository; its context files keep their value for a later switch.
     githubRepository: productOwner ? input.githubRepository : null,
     contextFiles: input.contextFiles,
+    additionalRepositories: productOwner ? input.additionalRepositories : [],
     watchThreads: input.watchThreads,
   };
 }
@@ -707,18 +711,22 @@ router.delete("/agents/:id", async (c) => {
 });
 
 /**
- * A Product Owner's repository as this process reads it: the snapshot's
- * commit, time and files, or why it could not be read. Checks for a newer
- * commit at most every 10 minutes.
+ * A Product Owner's repositories as this process reads them, the product
+ * repository first: each snapshot's commit, time and files, which context
+ * files it holds, or why it could not be read. Checks for a newer commit at
+ * most every 10 minutes.
  */
-router.get("/agents/:id/repository", async (c) => {
+router.get("/agents/:id/repositories", async (c) => {
   requireUser(c);
   const id = idParam(c);
   const db = getDb();
   await loadAgent(db, id);
   const [runtime] = await loadAgentRuntimes(db, id);
   if (!runtime?.repository) throw new AppError(409, "no_repository", "This agent has no repository");
-  return c.json(await repositoryStatus(runtime.repository));
+  const items = await Promise.all(
+    agentRepositories(runtime).map((repository) => repositoryStatus(repository)),
+  );
+  return c.json({ items } satisfies RepositoryStatusList);
 });
 
 router.post("/agents/:id/preview", async (c) => {

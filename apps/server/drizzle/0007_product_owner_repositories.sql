@@ -1,0 +1,1 @@
+ALTER TABLE "agents" ADD COLUMN "additional_repositories" jsonb DEFAULT '[]'::jsonb NOT NULL;

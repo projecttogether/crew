@@ -81,19 +81,26 @@ higher limit, connect a GitHub App on the **GitHub** page:
    Give it a name and a homepage URL (any page, for example the admin
    interface's address), and turn off **Webhook → Active**.
 2. Under **Repository permissions**, set **Contents: Read-only**, **Issues:
-   Read and write** and **Metadata: Read-only**. Crew reads files and
-   issues, and creates an issue only when someone clicks **Create issue**
-   under a draft (a token with only that permission). An existing App that
-   had **Issues: Read-only** needs the new permission, and each
-   installation must accept it (GitHub asks the organization's owners).
+   Read and write**, **Pull requests: Read-only**, **Actions: Read-only**,
+   **Deployments: Read-only** and **Metadata: Read-only**. Crew reads files,
+   issues, pull requests, releases, workflow runs and deployments, and
+   creates an issue only when someone clicks **Create issue** under a draft
+   (a token with only that permission). An existing App that lacks one of
+   these needs it added, and each installation must accept the new
+   permissions (GitHub asks the organization's owners). Until then, Crew
+   reads that kind of data of a public repository anonymously; for a
+   private one, the tool tells the agent which permission is missing.
    Under
    **Where can this GitHub App be installed?**, choose **Only on this
    account**, then **Create GitHub App**.
 3. On the App's page, note the **App ID**. Under **Private keys**, choose
    **Generate a private key**; GitHub downloads a `.pem` file.
 4. **Install App** → the organization → **Only select repositories** → the
-   products' repositories. Install it only on product repositories: people
-   in a Product Owner's channels can create issues there.
+   products' repositories, including private ones a Product Owner reads
+   besides its product's (for example a content or deployment repository).
+   Install it only on repositories the Product Owners' channels may read:
+   people there can learn what the repositories hold, and create issues in
+   a product repository.
 5. On the **GitHub** page, enter the App ID, paste the whole `.pem` file,
    save, and **Check**: it lists the repositories the App can read.
 
@@ -114,7 +121,7 @@ On the **Agents** page:
 
 - **Role:** **Support** answers questions in its channels from its
   knowledge sources (everything below). **Product Owner** knows one product
-  from its GitHub repository ([below](#product-owner-agents)).
+  from its GitHub repositories ([below](#product-owner-agents)).
 - **Instructions:** what the agent helps with, what it leaves to people, its
   tone, and anything it should always say. They are part of every prompt.
   Name the language of the knowledge base if it differs from the questions
@@ -152,17 +159,24 @@ A Product Owner answers questions about one product: what it does, why,
 where something is in the code, what is planned and which issues exist. Set
 up:
 
-- **Repository:** `owner/name`, for example `example-org/example-app`. The
-  agent reads the default branch's newest commit. Below the field, a saved
-  agent shows the commit it read, how many text files it holds, and whether
-  it reads through the GitHub App or anonymously, or why it can't read the
-  repository.
-- **Context files:** files the agent always reads, one path per line
-  (default `docs/VISION.md` and `CONTEXT.md`; a path ending in `/` means
-  every text file in that folder), about 60,000 characters in all. Put the
-  product's vision, its users and its vocabulary there. Other files and the
-  issues it reads when a question needs them, with read-only tools: list,
-  search and read files, and search issues.
+- **Repositories:** the product repository (`owner/name`, for example
+  `example-org/example-app`; issue drafts go there) and up to 5 more, for
+  example the product's content or deployment repository. The agent reads
+  each default branch's newest commit. Each repository is a card: a saved
+  agent shows the commit it read, how many text files it holds, and
+  whether it reads through the GitHub App, anonymously, or not at all (and
+  why). The card's menu changes the name, makes another repository the
+  product repository, or removes it.
+- **Context files**, per repository: files the agent always reads (default
+  `docs/VISION.md` and `CONTEXT.md` in the product repository; a path
+  ending in `/` means every text file in that folder), about 60,000
+  characters for all repositories together. Each file shows whether the
+  saved snapshot holds it (a folder: how many files); a missing one is
+  marked. Put the product's vision, its users and its vocabulary there.
+  Other files, issues, pull requests, releases, workflow runs and
+  deployments the agent reads when a question needs them, with read-only
+  tools. It knows today's date, so "what was deployed in the last 48
+  hours" works.
 - **Knowledge sources** are optional; the agent searches them with the
   message itself.
 - **Instructions, model, channels, escalation message, name and icon** work
@@ -171,9 +185,9 @@ up:
 A Product Owner answers when someone mentions the bot, in a channel or in a
 thread; the reply, follow-up and headline options don't apply. Its answer
 links to the lines of the files it cites, at the commit it read, and to the
-issues it cites. Anyone who can mention it in its channels can learn what
-the repository holds through it: give it only channels whose members may
-read the repository.
+issues, pull requests, releases, runs and deployments it cites. Anyone who
+can mention it in its channels can learn what the repositories hold through
+it: give it only channels whose members may read every one of them.
 
 **Watch threads** (on by default): the agent also reads each thread of its
 channels once nobody wrote in it for 10 minutes, and adds one short note

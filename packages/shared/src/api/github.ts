@@ -59,5 +59,15 @@ export const repositoryStatusSchema = z.object({
   access: z.enum(["app", "anonymous"]).nullable(),
   /** Why the last download or check failed; the snapshot before it stays in use. */
   error: z.string().nullable(),
+  /**
+   * The agent's context files of this repository: how many text files of the
+   * snapshot each one names (a folder may name several, 0 when none), or
+   * null before the first download.
+   */
+  contextFiles: z.array(z.object({ path: z.string(), files: z.number().int().nullable() })),
 });
 export type RepositoryStatus = z.infer<typeof repositoryStatusSchema>;
+
+/** A Product Owner's repositories as a process reads them: the product repository first. */
+export const repositoryStatusListSchema = z.object({ items: z.array(repositoryStatusSchema) });
+export type RepositoryStatusList = z.infer<typeof repositoryStatusListSchema>;

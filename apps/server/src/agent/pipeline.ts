@@ -43,8 +43,10 @@ export type AgentRuntime = {
   main: ModelTarget | null;
   fallback: ModelTarget | null;
   sources: SourceConnection[];
-  /** Product Owner only: null for support agents. */
+  /** Product Owner only: its product repository (issue drafts go there); null for support agents. */
   repository: AgentRepository | null;
+  /** Product Owner only: the other repositories it reads. */
+  additionalRepositories: AgentRepository[];
   /** Product Owner: reads threads that went quiet and may add a note. */
   watchThreads: boolean;
 };

@@ -29,6 +29,7 @@ import { failInterruptedDrafts, handleInteraction, type BlockActions } from "./i
 import { runDueTests } from "./scheduled-tests";
 import { CHECK_INTERVAL_MS, getSnapshot } from "../github/snapshot";
 import { GithubError } from "../github/client";
+import { agentRepositories } from "../agent/repositories";
 
 const HEARTBEAT_MS = 30_000;
 /** Time limit of one background refresh of a repository snapshot. */
@@ -381,9 +382,10 @@ export class Bot {
   }
 
   /**
-   * Keeps the snapshots of the enabled Product Owners' repositories current,
-   * so their docs are up to date before the next mention. One repository
-   * after the other, each time-limited; a failure keeps the last snapshot.
+   * Keeps the snapshots of the enabled Product Owners' repositories (product
+   * and additional ones) current, so their docs are up to date before the
+   * next mention. One repository after the other, each time-limited; a
+   * failure keeps the last snapshot.
    */
   private refreshRepositories() {
     if (this.refreshing || this.stopping) return;
@@ -396,23 +398,25 @@ export class Bot {
     this.refreshing = true;
     void (async () => {
       for (const agent of agents.values()) {
-        if (this.stopping) break;
-        let timer: NodeJS.Timeout | undefined;
-        const limit = new Promise<never>((_, reject) => {
-          timer = setTimeout(
-            () => reject(new GithubError("timeout", "The refresh took too long")),
-            REFRESH_LIMIT_MS,
-          );
-        });
-        try {
-          await Promise.race([getSnapshot(agent.repository!), limit]);
-        } catch (error) {
-          logger.warn(
-            { agentId: agent.id, code: error instanceof GithubError ? error.code : "unknown" },
-            "could not refresh a repository snapshot",
-          );
-        } finally {
-          clearTimeout(timer);
+        for (const repository of agentRepositories(agent)) {
+          if (this.stopping) break;
+          let timer: NodeJS.Timeout | undefined;
+          const limit = new Promise<never>((_, reject) => {
+            timer = setTimeout(
+              () => reject(new GithubError("timeout", "The refresh took too long")),
+              REFRESH_LIMIT_MS,
+            );
+          });
+          try {
+            await Promise.race([getSnapshot(repository), limit]);
+          } catch (error) {
+            logger.warn(
+              { agentId: agent.id, code: error instanceof GithubError ? error.code : "unknown" },
+              "could not refresh a repository snapshot",
+            );
+          } finally {
+            clearTimeout(timer);
+          }
         }
       }
     })().finally(() => (this.refreshing = false));

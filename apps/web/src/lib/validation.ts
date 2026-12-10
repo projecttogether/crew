@@ -37,6 +37,7 @@ const known = defineMessages({
       "Use a path in the repository, e.g. docs/VISION.md or docs/",
     "Enter the product's repository, e.g. example-org/example-app":
       "Enter the product's repository, e.g. example-org/example-app",
+    "This repository is listed twice": "This repository is listed twice",
     "The App ID is a number, e.g. 123456": "The App ID is a number, e.g. 123456",
     "Paste the whole private key file (.pem), from -----BEGIN to -----END":
       "Paste the whole private key file (.pem), from -----BEGIN to -----END",
@@ -69,6 +70,7 @@ const known = defineMessages({
       "Gib einen Pfad im Repository an, z. B. docs/VISION.md oder docs/",
     "Enter the product's repository, e.g. example-org/example-app":
       "Gib das Repository des Produkts ein, z. B. example-org/example-app",
+    "This repository is listed twice": "Dieses Repository ist doppelt aufgeführt",
     "The App ID is a number, e.g. 123456": "Die App-ID ist eine Zahl, z. B. 123456",
     "Paste the whole private key file (.pem), from -----BEGIN to -----END":
       "Füge die ganze Datei mit dem privaten Schlüssel (.pem) ein, von -----BEGIN bis -----END",

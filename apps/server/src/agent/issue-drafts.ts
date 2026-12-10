@@ -137,6 +137,7 @@ export function failureReason(code: string, repository: string): string {
     case "not_installed":
       return `The GitHub App is not installed on ${escapeMrkdwn(repository)}: an admin can install it there.`;
     case "authentication":
+    case "permission":
     case "invalid_key":
       return `The GitHub App may not create issues in ${escapeMrkdwn(repository)}: an admin needs to grant it "Issues: Read and write" and accept the new permission for the installation.`;
     case "not_found":

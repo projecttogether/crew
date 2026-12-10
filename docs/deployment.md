@@ -229,7 +229,9 @@ jq -Rs '{appId: "123456", privateKey: .}' app.private-key.pem \
 `cli settings list`, and Slack channel IDs. With `"enabled": true`, it
 needs a provider, a model and a channel. `role` is `support` (the default)
 or `product_owner`; a Product Owner needs `githubRepository` (`owner/name`)
-and reads `contextFiles` (default `["docs/VISION.md", "CONTEXT.md"]`).
+and reads `contextFiles` (default `["docs/VISION.md", "CONTEXT.md"]`), plus
+up to 5 `additionalRepositories`, each
+`{ "repository": "owner/name", "contextFiles": [] }`.
 
 ```json
 {
@@ -253,7 +255,8 @@ and reads `contextFiles` (default `["docs/VISION.md", "CONTEXT.md"]`).
   "knowledgeSourceIds": ["<knowledge source ID>"],
   "role": "support",
   "githubRepository": null,
-  "contextFiles": []
+  "contextFiles": [],
+  "additionalRepositories": []
 }
 ```
 

@@ -1,8 +1,7 @@
-import type { RetrievedSource } from "@crew/shared/api/agents";
+import { sameRepository, type RetrievedSource } from "@crew/shared/api/agents";
 import { LlmError } from "../llm";
 import { SearchError } from "../knowledge/search-api";
 import { GithubError } from "../github/client";
-import { getSnapshot } from "../github/snapshot";
 import { logger } from "../logger";
 import { searchKnowledge } from "./knowledge-search";
 import { ModelCaller, userMessage } from "./model-caller";
@@ -15,6 +14,7 @@ import {
   sourcesBlock,
 } from "./prompts";
 import { describeCall, RefBook, repositoryTools } from "./repo-tools";
+import { loadRepositories, repositoryName } from "./repositories";
 import { runToolLoop } from "./tool-loop";
 import type { PipelineInput, PipelineResult } from "./pipeline";
 import { emptyResult, errorMessage, productOwnerAnswerSchema } from "./results";
@@ -24,9 +24,16 @@ import { linkableUrls } from "./reply";
 const SEARCH_FIRST =
   "Before you draft an issue, call search_issues to look for an existing issue that covers it. When one does, answer with that issue instead of a draft.";
 
-/** Whether the model looked for existing issues: a search_issues call that returned a result. */
-const searched = (calls: { name: string; ok: boolean }[]) =>
-  calls.some((call) => call.name === "search_issues" && call.ok);
+/**
+ * Whether the model looked for existing issues in the product repository
+ * (where a draft goes): a search_issues call there that returned a result.
+ */
+const searched = (calls: { name: string; input: unknown; ok: boolean }[], product: string) =>
+  calls.some((call) => {
+    if (call.name !== "search_issues" || !call.ok) return false;
+    const repository = (call.input as { repository?: unknown } | null)?.repository;
+    return typeof repository !== "string" || repository.trim() === "" || sameRepository(repository, product);
+  });
 
 /**
  * A Product Owner's work on a message that mentions it: the repository's
@@ -53,13 +60,14 @@ export async function runProductOwner(input: PipelineInput): Promise<PipelineRes
     (!input.agent.readImages && input.images.length > 0 ? "The person attached an image." : null);
 
   try {
-    const repository = input.agent.repository;
-    if (!repository) throw new GithubError("not_configured", "The agent has no repository");
     let stepStarted = performance.now();
-    const snapshot = await getSnapshot(repository);
-    const refs = new RefBook(snapshot);
-    const context = contextFilesBlock(snapshot, repository.contextFiles, (path, lines, total, text) =>
-      refs.fileRange(path, 1, lines, total, text),
+    const repositories = await loadRepositories(input.agent);
+    const snapshot = repositories[0]!.snapshot!;
+    const product = repositoryName(repositories[0]!.repo);
+    const refs = new RefBook(product);
+    const context = contextFilesBlock(
+      repositories.map((loaded) => ({ snapshot: loaded.snapshot, contextFiles: loaded.repo.contextFiles })),
+      (read, path, lines, total, text) => refs.fileRange(read, path, 1, lines, total, text),
     );
     let passages: RetrievedSource[] = [];
     if (input.agent.sources.length > 0) {
@@ -78,17 +86,18 @@ export async function runProductOwner(input: PipelineInput): Promise<PipelineRes
       caller,
       system: productOwnerSystemPrompt(
         input.agent.instructions,
-        snapshot.repository,
-        snapshot.commit,
+        repositories,
         input.agent.sources.length > 0,
+        new Date(),
       ),
       content: userMessage(data, images).content,
-      tools: repositoryTools(repository, snapshot, refs),
+      tools: repositoryTools(repositories, refs),
       final: {
         description: FINAL_ANSWER_DESCRIPTION,
         inputSchema: PRODUCT_OWNER_JSON_SCHEMA,
         schema: productOwnerAnswerSchema,
-        check: (value, calls) => (value.status === "draft_issue" && !searched(calls) ? SEARCH_FIRST : null),
+        check: (value, calls) =>
+          value.status === "draft_issue" && !searched(calls, product) ? SEARCH_FIRST : null,
       },
     });
     result.timings.answerMs = Math.round(performance.now() - stepStarted);
@@ -117,7 +126,7 @@ export async function runProductOwner(input: PipelineInput): Promise<PipelineRes
         result.sources.filter((source) => citedRefs.includes(source.ref) && own(source.url)),
         linkable,
       );
-      if (!searched(loop.calls)) {
+      if (!searched(loop.calls, product)) {
         result.outcome = "no_answer";
         result.reason = "Could not check the existing issues, so no issue was drafted";
       } else if (!title || !body) {

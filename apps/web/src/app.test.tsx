@@ -12,6 +12,7 @@ import {
   type TestRunDetail,
 } from "@crew/shared/api/agents";
 import type { Exchange } from "@crew/shared/api/exchanges";
+import type { RepositoryStatusList } from "@crew/shared/api/github";
 import type { KnowledgeSource } from "@crew/shared/api/knowledge";
 import type { Provider } from "@crew/shared/api/providers";
 import type { SlackSettings } from "@crew/shared/api/slack";
@@ -59,10 +60,53 @@ const agent: Agent = {
   knowledgeSourceIds: [SOURCE_ID],
   githubRepository: null,
   contextFiles: [],
+  additionalRepositories: [],
   watchThreads: true,
   version: 3,
   createdAt: AT,
   updatedAt: AT,
+};
+const PRODUCT_OWNER_ID = "55555555-5555-4555-8555-555555555555";
+const productOwner: Agent = {
+  ...agent,
+  id: PRODUCT_OWNER_ID,
+  name: "App PO",
+  role: "product_owner",
+  channels: [{ id: "C02PRODUCT", name: "proj-app" }],
+  knowledgeSourceIds: [],
+  githubRepository: "example-org/app",
+  contextFiles: ["docs/VISION.md", "docs/adr/", "CONTEXT.md"],
+  additionalRepositories: [{ repository: "example-org/content", contextFiles: [] }],
+};
+const repositories: RepositoryStatusList = {
+  items: [
+    {
+      repository: "example-org/app",
+      commit: "abcdef0123456789abcdef0123456789abcdef01",
+      branch: "main",
+      fetchedAt: AT,
+      files: 213,
+      truncated: false,
+      access: "app",
+      error: null,
+      contextFiles: [
+        { path: "docs/VISION.md", files: 1 },
+        { path: "docs/adr/", files: 4 },
+        { path: "CONTEXT.md", files: 0 },
+      ],
+    },
+    {
+      repository: "example-org/content",
+      commit: null,
+      branch: null,
+      fetchedAt: null,
+      files: null,
+      truncated: false,
+      access: null,
+      error: "example-org/content was not found. If it is private, install the GitHub App on it.",
+      contextFiles: [],
+    },
+  ],
 };
 const test: AgentTest = {
   id: "66666666-6666-4666-8666-666666666666",
@@ -234,6 +278,9 @@ function reply(path: string): { status: number; body: unknown } {
     "/status": status,
     "/agents": { items: [agent] },
     [`/agents/${AGENT_ID}`]: agent,
+    [`/agents/${PRODUCT_OWNER_ID}`]: productOwner,
+    [`/agents/${PRODUCT_OWNER_ID}/repositories`]: repositories,
+    [`/agents/${PRODUCT_OWNER_ID}/tests`]: { items: [] },
     [`/agents/${AGENT_ID}/tests`]: { items: savedTests },
     [`/agents/${AGENT_ID}/test-runs`]: { schedule: agent.testSchedule, items: runs },
     [`/agents/${AGENT_ID}/test-runs/${RUN_ID}`]: runDetail,
@@ -335,8 +382,18 @@ describe("pages", () => {
     expect(await screen.findByText("Questions in the channel")).toBeInTheDocument();
     expect(screen.queryByLabelText("Repository")).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("radio", { name: "Product Owner" }));
-    expect(await screen.findByLabelText("Repository")).toBeInTheDocument();
-    expect(screen.getByLabelText("Context files")).toHaveValue("docs/VISION.md\nCONTEXT.md");
+    expect(await screen.findByLabelText("Repository")).toHaveValue("");
+    const files = screen.getByRole("list", { name: /^Context files/ });
+    expect(
+      within(files)
+        .getAllByRole("listitem")
+        .map((item) => item.textContent),
+    ).toEqual(["docs/VISION.md", "CONTEXT.md"]);
+    expect(
+      screen.getByText(
+        "Save the agent to check whether it can read the repositories and their context files.",
+      ),
+    ).toBeInTheDocument();
     expect(screen.getByText(/A Product Owner answers when someone mentions the bot/)).toBeInTheDocument();
     expect(screen.getByRole("switch", { name: "Watch threads" })).toBeChecked();
     expect(screen.getByText(/adds a note to quiet threads when it can help/)).toBeInTheDocument();
@@ -353,6 +410,57 @@ describe("pages", () => {
     await userEvent.click(screen.getByRole("tab", { name: "Settings" }));
     await userEvent.click(screen.getByRole("radio", { name: "Support" }));
     expect(screen.getByLabelText("Instructions")).toHaveValue(DEFAULT_INSTRUCTIONS);
+  });
+
+  it("shows a Product Owner's repositories, what the server read and which context files it found", async () => {
+    renderAt(`/agents/${PRODUCT_OWNER_ID}`);
+    const product = await screen.findByRole("listitem", { name: "Product repository: example-org/app" });
+    expect(within(product).getByRole("link", { name: "Open example-org/app on GitHub" })).toHaveAttribute(
+      "href",
+      "https://github.com/example-org/app",
+    );
+    expect(await within(product).findByText("GitHub App")).toBeInTheDocument();
+    expect(within(product).getByText("213 text files")).toBeInTheDocument();
+    expect(within(product).getByText("Issue drafts go here.")).toBeInTheDocument();
+    const chips = within(within(product).getByRole("list", { name: /^Context files/ })).getAllByRole(
+      "listitem",
+    );
+    expect(chips.map((chip) => chip.getAttribute("title"))).toEqual([
+      "In the repository",
+      "Folder with 4 text files",
+      "Not in the repository",
+    ]);
+
+    const content = screen.getByRole("listitem", { name: "example-org/content" });
+    expect(within(content).getByText("Additional repository")).toBeInTheDocument();
+    expect(within(content).getByText("Can't read")).toBeInTheDocument();
+    expect(within(content).getByText(/install the GitHub App on it/)).toBeInTheDocument();
+    expect(within(content).getByText(/None\. The agent reads this repository's files/)).toBeInTheDocument();
+
+    // A context file added here is checked once the agent is saved.
+    await userEvent.type(
+      within(content).getByRole("textbox", { name: "Add a context file to example-org/content" }),
+      "./docs/deployment.md{Enter}",
+    );
+    const added = within(within(content).getByRole("list", { name: /^Context files/ })).getByRole("listitem");
+    expect(added).toHaveTextContent("docs/deployment.md");
+    expect(added).toHaveAttribute("title", "Not checked yet: save the agent");
+
+    await userEvent.type(screen.getByLabelText("Add repository"), "Example-Org/App{Enter}");
+    expect(screen.getByText("This repository is listed twice")).toBeInTheDocument();
+    await userEvent.clear(screen.getByLabelText("Add repository"));
+    await userEvent.type(screen.getByLabelText("Add repository"), "example-org/infra{Enter}");
+    const infra = screen.getByRole("listitem", { name: "example-org/infra" });
+    expect(within(infra).getByText("Not saved yet")).toBeInTheDocument();
+    expect(screen.getByText("3 repositories · 4 context files")).toBeInTheDocument();
+
+    // The content repository becomes the product repository.
+    await userEvent.click(within(content).getByRole("button", { name: "Actions for example-org/content" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Make product repository" }));
+    expect(
+      screen.getByRole("listitem", { name: "Product repository: example-org/content" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("listitem", { name: "example-org/app" })).toBeInTheDocument();
   });
 
   it("shows the test runs with the change since the run before, and one in detail", async () => {

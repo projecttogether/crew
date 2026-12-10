@@ -40,12 +40,14 @@ describe("agent form", () => {
     });
   });
 
-  it("turns a Product Owner's context file lines into a list", () => {
+  it("turns a Product Owner's repositories into its product and additional repositories", () => {
     const result = draftFromValues({
       ...toFormValues(null, "product_owner"),
       name: "App PO",
-      githubRepository: " example-org/app ",
-      contextFiles: "docs/VISION.md\n\n  docs/adr/  \n",
+      repositories: [
+        { repository: " example-org/app ", contextFiles: ["docs/VISION.md", "docs/adr/"] },
+        { repository: "example-org/content", contextFiles: [] },
+      ],
     });
     expect(result).toMatchObject({
       ok: true,
@@ -53,6 +55,7 @@ describe("agent form", () => {
         role: "product_owner",
         githubRepository: "example-org/app",
         contextFiles: ["docs/VISION.md", "docs/adr/"],
+        additionalRepositories: [{ repository: "example-org/content", contextFiles: [] }],
       },
     });
     expect(draftFromValues({ ...toFormValues(null, "product_owner"), name: "App PO" })).toEqual({
@@ -63,10 +66,34 @@ describe("agent form", () => {
       draftFromValues({
         ...toFormValues(null, "product_owner"),
         name: "App PO",
-        githubRepository: "example-org/app",
-        contextFiles: "../secrets",
+        repositories: [{ repository: "example-org/app", contextFiles: ["../secrets"] }],
       }),
     ).toEqual({ ok: false, message: "Use a path in the repository, e.g. docs/VISION.md or docs/" });
+    expect(
+      draftFromValues({
+        ...toFormValues(null, "product_owner"),
+        name: "App PO",
+        repositories: [
+          { repository: "example-org/app", contextFiles: [] },
+          { repository: "Example-Org/App", contextFiles: [] },
+        ],
+      }),
+    ).toEqual({ ok: false, message: "This repository is listed twice" });
+  });
+
+  it("keeps a support agent's context files but no repositories", () => {
+    const result = draftFromValues({
+      ...toFormValues(null),
+      name: "IT support",
+      repositories: [
+        { repository: "not a repository", contextFiles: ["docs/VISION.md", "/etc/passwd"] },
+        { repository: "example-org/content", contextFiles: [] },
+      ],
+    });
+    expect(result).toMatchObject({
+      ok: true,
+      draft: { githubRepository: null, contextFiles: ["docs/VISION.md"], additionalRepositories: [] },
+    });
   });
 
   it("reports the first problem of an invalid draft", () => {

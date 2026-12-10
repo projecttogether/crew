@@ -19,6 +19,8 @@ export class GithubError extends Error {
       | "not_configured"
       | "invalid_key"
       | "authentication"
+      /** The App's installation was not granted a permission the request needs. */
+      | "permission"
       | "not_installed"
       | "not_found"
       | "rate_limited"
