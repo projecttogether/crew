@@ -3,7 +3,6 @@ import type { RetrievedSource } from "@crew/shared/api/agents";
 import { LlmError } from "../llm";
 import { SearchError } from "../knowledge/search-api";
 import { GithubError } from "../github/client";
-import { getSnapshot } from "../github/snapshot";
 import { logger } from "../logger";
 import { searchKnowledge } from "./knowledge-search";
 import { ModelCaller, userMessage } from "./model-caller";
@@ -18,6 +17,7 @@ import {
   sourcesBlock,
 } from "./prompts";
 import { describeCall, RefBook, repositoryTools } from "./repo-tools";
+import { loadRepositories, repositoryName } from "./repositories";
 import { runToolLoop } from "./tool-loop";
 import type { AgentRuntime, PipelineResult } from "./pipeline";
 import { emptyResult, errorMessage } from "./results";
@@ -56,19 +56,19 @@ export async function runThreadCheck(input: ThreadCheckInput): Promise<PipelineR
   };
 
   try {
-    const repository = input.agent.repository;
-    if (!repository) throw new GithubError("not_configured", "The agent has no repository");
     let stepStarted = performance.now();
-    const snapshot = await getSnapshot(repository);
-    const refs = new RefBook(snapshot);
-    const context = contextFilesBlock(snapshot, repository.contextFiles, (path, lines, total, text) =>
-      refs.fileRange(path, 1, lines, total, text),
+    const repositories = await loadRepositories(input.agent);
+    const product = repositoryName(repositories[0]!.repo);
+    const refs = new RefBook(product);
+    const context = contextFilesBlock(
+      repositories.map((loaded) => ({ snapshot: loaded.snapshot, contextFiles: loaded.repo.contextFiles })),
+      (read, path, lines, total, text) => refs.fileRange(read, path, 1, lines, total, text),
     );
     const discussion = discussionBlock(input.messages);
 
     const gate = await caller.call(
       {
-        system: gateSystemPrompt(input.agent.instructions, snapshot.repository),
+        system: gateSystemPrompt(input.agent.instructions, product),
         messages: [userMessage(`${context.block}\n\n${discussion}`, [])],
         schemaName: "gate",
         jsonSchema: GATE_JSON_SCHEMA,
@@ -98,9 +98,9 @@ export async function runThreadCheck(input: ThreadCheckInput): Promise<PipelineR
       .join("\n\n");
     const loop = await runToolLoop({
       caller,
-      system: noteSystemPrompt(input.agent.instructions, snapshot.repository, snapshot.commit, hasKnowledge),
+      system: noteSystemPrompt(input.agent.instructions, repositories, hasKnowledge, new Date()),
       content: userMessage(data, []).content,
-      tools: repositoryTools(repository, snapshot, refs),
+      tools: repositoryTools(repositories, refs),
       final: { description: NOTE_FINAL_DESCRIPTION, inputSchema: NOTE_JSON_SCHEMA, schema: noteSchema },
     });
     result.timings.answerMs = Math.round(performance.now() - stepStarted);

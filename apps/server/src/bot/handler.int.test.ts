@@ -43,6 +43,7 @@ function agent(overrides: Partial<AgentRuntime> = {}): AgentRuntime {
     fallback: null,
     sources: [],
     repository: null,
+    additionalRepositories: [],
     watchThreads: false,
     ...overrides,
   };

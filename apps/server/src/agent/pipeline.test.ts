@@ -7,6 +7,7 @@ import {
   type JsonRequest,
   type LlmClient,
   type ProviderConnection,
+  type ToolRequest,
 } from "../llm";
 import { clearSnapshotsForTests } from "../github/snapshot";
 import { tarball } from "../test/github";
@@ -73,6 +74,7 @@ function agent(overrides: Partial<AgentRuntime> = {}): AgentRuntime {
     fallback: null,
     sources: [{ id: "s1", name: "IT KB", config: DEFAULT_SEARCH_API_CONFIG, secret: "t" }],
     repository: null,
+    additionalRepositories: [],
     watchThreads: false,
     ...overrides,
   };
@@ -327,6 +329,86 @@ describe("runPipeline for a Product Owner", () => {
       ["F2", `https://github.com/example-org/app/blob/${SHA}/src/chart.ts#L1-L1`],
     ]);
     expect(result.dataTexts?.join("\n")).toContain("https://docs.example.org/vision");
+  });
+
+  it("reads several repositories: their context files, tools and what happened, with the time", async () => {
+    const CONTENT = "https://api.github.com/repos/example-org/content";
+    const contentArchive = tarball([
+      { path: "example-org-content-abcdef0/docs/deployment.md", content: "Staging from main.\n" },
+    ]);
+    const base = fetchMock.getMockImplementation()!;
+    const deployments = vi.fn(async () =>
+      Response.json([
+        { id: 9, environment: "production", ref: "v1.0.0", created_at: "2026-12-10T03:27:57Z" },
+      ]),
+    );
+    fetchMock.mockImplementation(async (request, init) => {
+      const url = String(request);
+      if (url === CONTENT) return Response.json({ default_branch: "main" });
+      if (url === `${CONTENT}/commits/main`) return new Response(SHA);
+      if (url === `${CONTENT}/tarball/${SHA}`)
+        return new Response(null, {
+          status: 302,
+          headers: { location: "https://codeload.example.org/content.tar.gz" },
+        });
+      if (url === "https://codeload.example.org/content.tar.gz")
+        return new Response(new Uint8Array(contentArchive));
+      if (url === `${CONTENT}/deployments?per_page=20`) return deployments();
+      if (url === `${CONTENT}/deployments/9/statuses?per_page=1`)
+        return Response.json([{ state: "success" }]);
+      return base(request, init);
+    });
+    const calls = fakeModels({});
+    toolTurns = [
+      [
+        {
+          id: "1",
+          name: "list_deployments",
+          input: { repository: "example-org/content", since: "2026-12-08" },
+        },
+      ],
+      [
+        {
+          id: "2",
+          name: FINAL_ANSWER,
+          input: { status: "answered", answer: "v1.0.0 went to production.", citedRefs: ["D1"] },
+        },
+      ],
+    ];
+    const agentWithTwo = agent({
+      ...owner(),
+      additionalRepositories: [
+        { owner: "example-org", name: "content", credentials: null, contextFiles: ["docs/deployment.md"] },
+        { owner: "example-org", name: "gone", credentials: null, contextFiles: [] },
+      ],
+    });
+    const result = await runPipeline(
+      input({ agent: agentWithTwo, question: "What was deployed in the last 48 h?", mentioned: true }),
+    );
+    expect(result).toMatchObject({
+      outcome: "answered",
+      citedRefs: ["D1"],
+      searchQueries: ["list_deployments since 2026-12-08 in example-org/content"],
+    });
+    expect(deployments).toHaveBeenCalledTimes(1);
+    const system = calls[0]!.request.system;
+    expect(system).toMatch(/It is now \w+day, \d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC\./);
+    expect(system).toContain(
+      "  - example-org/app: the product repository; issue drafts go here; default branch at commit",
+    );
+    expect(system).toContain("  - example-org/gone: could not be read: example-org/gone was not found.");
+    const prompt = JSON.stringify(calls[0]!.request.messages[0]);
+    expect(prompt).toContain('<context_files repository=\\"example-org/content\\"');
+    expect(prompt).toContain('<file path=\\"docs/deployment.md\\" ref=\\"F2\\">');
+    const { tools } = calls[0]!.request as unknown as ToolRequest;
+    const tool = tools.find((item) => item.name === "list_deployments");
+    expect(tool?.inputSchema).toMatchObject({
+      properties: { repository: { enum: ["example-org/app", "example-org/content", "example-org/gone"] } },
+    });
+    expect(result.sources.find((source) => source.ref === "D1")).toMatchObject({
+      knowledgeSourceName: "example-org/content",
+      title: "example-org/content production ← v1.0.0",
+    });
   });
 
   it("drafts an issue after looking for an existing one, for public eyes only", async () => {

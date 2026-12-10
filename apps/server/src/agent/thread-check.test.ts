@@ -50,6 +50,7 @@ function agent(overrides: Partial<AgentRuntime> = {}): AgentRuntime {
       credentials: null,
       contextFiles: ["docs/VISION.md"],
     },
+    additionalRepositories: [],
     watchThreads: true,
     ...overrides,
   };

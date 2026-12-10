@@ -6,9 +6,10 @@ ProjectTogether's open-source AI agents for Slack. Each agent has a role:
   your knowledge base and answers in the thread, with links to the pages it
   used. When it doesn't know, it says who to ask instead, or stays silent and
   lets a person answer.
-- **Product Owner:** the agent knows one product from its GitHub repository.
-  When someone mentions the bot, it reads the product's documents, code and
-  issues and answers with links to the lines and issues it used. It adds a
+- **Product Owner:** the agent knows one product from its GitHub
+  repositories. When someone mentions the bot, it reads the product's
+  documents, code, issues, pull requests, releases and deployments and
+  answers with links to what it used. It adds a
   short note to a quiet thread when it can add something, and drafts GitHub
   issues on request that anyone in the channel can create with one click.
 
@@ -30,10 +31,12 @@ admin interface ──▶ PostgreSQL ◀── bot reloads agents and settings o
 - **Several agents**, each with a role, instructions, Slack channels, reply
   behavior (answer questions without a mention, or only when mentioned) and
   its own knowledge sources.
-- **Product Owner agents** read their product's GitHub repository: context
-  files such as `docs/VISION.md` always, and more with read-only tools
-  (list, search and read files, search issues). Public repositories work
-  without setup; private ones need a GitHub App.
+- **Product Owner agents** read their product's GitHub repositories (the
+  product's and, for example, its content or deployment repository):
+  context files such as `docs/VISION.md` always, and more with read-only
+  tools (list, search and read files; search issues; list pull requests,
+  releases, workflow runs and deployments since a date). Public
+  repositories work without setup; private ones need a GitHub App.
 - **Thread notes:** a Product Owner reads threads that went quiet and adds
   at most one note, only when it adds something (one cheap model call
   decides first).

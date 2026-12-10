@@ -11,7 +11,12 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
-import { DEFAULT_CONTEXT_FILES, DEFAULT_HEADLINE_MESSAGE, type TestRunItem } from "@crew/shared/api/agents";
+import {
+  DEFAULT_CONTEXT_FILES,
+  DEFAULT_HEADLINE_MESSAGE,
+  type AdditionalRepository,
+  type TestRunItem,
+} from "@crew/shared/api/agents";
 import type { SearchApiConfig } from "@crew/shared/api/knowledge";
 import { users } from "./auth";
 
@@ -73,6 +78,11 @@ export const agents = pgTable("agents", {
   githubRepository: text("github_repository"),
   /** Product Owner: files and folders of the repository that go into every prompt. */
   contextFiles: text("context_files").array().notNull().default(DEFAULT_CONTEXT_FILES),
+  /** Product Owner: more repositories it reads, each with its own context files. */
+  additionalRepositories: jsonb("additional_repositories")
+    .$type<AdditionalRepository[]>()
+    .notNull()
+    .default([]),
   /** Product Owner: read threads that went quiet and post a note when it adds something. */
   watchThreads: boolean("watch_threads").notNull().default(true),
   version: integer("version").notNull().default(1),

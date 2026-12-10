@@ -1,6 +1,9 @@
 import { z } from "zod";
 import {
   agentInputSchema,
+  contextFileSchema,
+  githubRepositorySchema,
+  sameRepository,
   DEFAULT_CONTEXT_FILES,
   DEFAULT_ESCALATION_MESSAGE,
   DEFAULT_HEADLINE_MESSAGE,
@@ -33,23 +36,65 @@ export type AgentFormValues = {
   readImages: boolean;
   channels: string[];
   knowledgeSourceIds: string[];
-  githubRepository: string;
-  /** One path per line. */
-  contextFiles: string;
+  /** Product Owner: the product repository first (issue drafts go there), then the additional ones. */
+  repositories: RepositoryFormValue[];
   watchThreads: boolean;
 };
 
-const lines = (text: string) =>
-  text
-    .split("\n")
-    .map((line) => line.trim())
-    .filter(Boolean);
+/** A repository of a Product Owner and its context files, as the form edits them. */
+export type RepositoryFormValue = { repository: string; contextFiles: string[] };
 
-/** The form's values as AgentInput: the context files are the lines of a text field. */
+const repositoryFormSchema = z.object({ repository: z.string(), contextFiles: z.array(z.string()) });
+
+/**
+ * The form's values as AgentInput: the first repository becomes
+ * `githubRepository` and `contextFiles`, the others `additionalRepositories`.
+ * A Product Owner's repositories are checked here, so that each problem
+ * shows at its own field.
+ */
 export const agentFormSchema = z
-  .object({ contextFiles: z.string() })
+  .object({ role: z.string(), repositories: z.array(repositoryFormSchema) })
   .loose()
-  .transform((values): unknown => ({ ...values, contextFiles: lines(values.contextFiles) }))
+  .superRefine((values, ctx) => {
+    if (values.role !== "product_owner") return;
+    const issue = (path: (string | number)[], message: string) =>
+      ctx.addIssue({ code: "custom", path: ["repositories", ...path], message });
+    values.repositories.forEach((entry, index) => {
+      const name = entry.repository.trim();
+      if (index === 0 && !name) {
+        issue([0, "repository"], "Enter the product's repository, e.g. example-org/example-app");
+      } else {
+        const parsed = githubRepositorySchema.safeParse(name);
+        if (!parsed.success) issue([index, "repository"], parsed.error.issues[0]?.message ?? "");
+        else if (values.repositories.slice(0, index).some((other) => sameRepository(other.repository, name)))
+          issue([index, "repository"], "This repository is listed twice");
+      }
+      entry.contextFiles.forEach((path, fileIndex) => {
+        const parsed = contextFileSchema.safeParse(path);
+        if (!parsed.success) issue([index, "contextFiles", fileIndex], parsed.error.issues[0]?.message ?? "");
+      });
+    });
+  })
+  .transform((values): unknown => {
+    const { repositories, ...rest } = values;
+    const [product, ...additional] = repositories;
+    if (values.role !== "product_owner") {
+      // A support agent keeps its product repository's context files for a later switch.
+      const contextFiles = (product?.contextFiles ?? []).filter(
+        (path) => contextFileSchema.safeParse(path).success,
+      );
+      return { ...rest, githubRepository: null, contextFiles, additionalRepositories: [] };
+    }
+    return {
+      ...rest,
+      githubRepository: product?.repository.trim() ?? "",
+      contextFiles: product?.contextFiles ?? [],
+      additionalRepositories: additional.map((entry) => ({
+        repository: entry.repository.trim(),
+        contextFiles: entry.contextFiles,
+      })),
+    };
+  })
   .pipe(agentInputSchema);
 
 /**
@@ -78,8 +123,7 @@ export function toFormValues(agent: Agent | null, role: AgentRole = "support"): 
       readImages: false,
       channels: [],
       knowledgeSourceIds: [],
-      githubRepository: "",
-      contextFiles: DEFAULT_CONTEXT_FILES.join("\n"),
+      repositories: [{ repository: "", contextFiles: [...DEFAULT_CONTEXT_FILES] }],
       watchThreads: true,
     };
   }
@@ -103,8 +147,13 @@ export function toFormValues(agent: Agent | null, role: AgentRole = "support"): 
     readImages: agent.readImages,
     channels: agent.channels.map((channel) => channel.id),
     knowledgeSourceIds: agent.knowledgeSourceIds,
-    githubRepository: agent.githubRepository ?? "",
-    contextFiles: agent.contextFiles.join("\n"),
+    repositories: [
+      { repository: agent.githubRepository ?? "", contextFiles: agent.contextFiles },
+      ...agent.additionalRepositories.map((entry) => ({
+        repository: entry.repository,
+        contextFiles: entry.contextFiles,
+      })),
+    ],
     watchThreads: agent.watchThreads,
   };
 }

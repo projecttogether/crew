@@ -48,6 +48,7 @@ function agent(overrides: Partial<AgentRuntime> = {}): AgentRuntime {
     fallback: null,
     sources: [],
     repository: { owner: "example-org", name: "app", credentials: null, contextFiles: [] },
+    additionalRepositories: [],
     watchThreads: true,
     ...overrides,
   };

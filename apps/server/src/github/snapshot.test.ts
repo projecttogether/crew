@@ -144,13 +144,21 @@ describe("getSnapshot", () => {
     failCommits = 502;
     const kept = await getSnapshot(repo, start + CHECK_INTERVAL_MS);
     expect(kept.commit).toBe(SHA1);
-    const status = await repositoryStatus(repo);
+    const status = await repositoryStatus({
+      ...repo,
+      contextFiles: ["docs/VISION.md", "docs/", "CONTEXT.md"],
+    });
     expect(status).toMatchObject({
       repository: "example-org/app",
       commit: SHA1,
       files: 2,
       access: "anonymous",
       error: "GitHub returned an error (HTTP 502)",
+      contextFiles: [
+        { path: "docs/VISION.md", files: 1 },
+        { path: "docs/", files: 1 },
+        { path: "CONTEXT.md", files: 0 },
+      ],
     });
   });
 
@@ -173,7 +181,11 @@ describe("getSnapshot", () => {
     await getSnapshot(repo, start);
     failCommits = 404;
     await expect(getSnapshot(repo, start + CHECK_INTERVAL_MS)).rejects.toMatchObject({ code: "not_found" });
-    expect(await repositoryStatus(repo)).toMatchObject({ commit: null, files: null });
+    expect(await repositoryStatus({ ...repo, contextFiles: ["README.md"] })).toMatchObject({
+      commit: null,
+      files: null,
+      contextFiles: [{ path: "README.md", files: null }],
+    });
   });
 
   it("starts over when the GitHub App changes", async () => {
@@ -197,7 +209,7 @@ describe("getSnapshot", () => {
     const count = calls.length;
     await expect(getSnapshot(repo)).rejects.toMatchObject({ code: "not_found" });
     expect(calls).toHaveLength(count);
-    expect(await repositoryStatus(repo)).toMatchObject({
+    expect(await repositoryStatus({ ...repo, contextFiles: [] })).toMatchObject({
       commit: null,
       files: null,
       error: expect.stringContaining("was not found"),

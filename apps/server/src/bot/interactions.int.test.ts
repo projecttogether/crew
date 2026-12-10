@@ -46,6 +46,7 @@ function agent(): AgentRuntime {
     fallback: null,
     sources: [],
     repository: { owner: "example-org", name: "app", credentials: CREDENTIALS, contextFiles: [] },
+    additionalRepositories: [],
     watchThreads: false,
   };
 }

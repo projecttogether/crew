@@ -56,6 +56,7 @@ function agentInput(overrides: Partial<AgentInput> = {}): AgentInput {
     role: "support",
     githubRepository: null,
     contextFiles: [],
+    additionalRepositories: [],
     watchThreads: true,
     ...overrides,
   };
@@ -414,6 +415,18 @@ describe("product owner agents", () => {
     });
     expect(wrong.status).toBe(422);
 
+    const twice = await request("POST", "/api/v1/agents", {
+      userId: admin.id,
+      body: agentInput({
+        name: "App PO",
+        role: "product_owner",
+        githubRepository: "example-org/app",
+        additionalRepositories: [{ repository: "Example-Org/App", contextFiles: [] }],
+      }),
+    });
+    expect(twice.status).toBe(422);
+    expect(twice.body.error.fields).toHaveProperty(["additionalRepositories.0.repository"]);
+
     const created = await request("POST", "/api/v1/agents", {
       userId: admin.id,
       body: agentInput({
@@ -421,6 +434,7 @@ describe("product owner agents", () => {
         role: "product_owner",
         githubRepository: "example-org/app",
         contextFiles: ["docs/VISION.md", "docs/"],
+        additionalRepositories: [{ repository: "example-org/content", contextFiles: ["README.md"] }],
         watchThreads: false,
       }),
     });
@@ -429,21 +443,44 @@ describe("product owner agents", () => {
       role: "product_owner",
       githubRepository: "example-org/app",
       contextFiles: ["docs/VISION.md", "docs/"],
+      additionalRepositories: [{ repository: "example-org/content", contextFiles: ["README.md"] }],
       watchThreads: false,
     });
 
     clearSnapshotsForTests();
     vi.stubGlobal("fetch", async () => new Response("{}", { status: 404 }));
     try {
-      const status = await request("GET", `/api/v1/agents/${created.body.id}/repository`, {
+      const status = await request("GET", `/api/v1/agents/${created.body.id}/repositories`, {
         userId: editor.id,
       });
       expect(status.status).toBe(200);
-      expect(status.body).toMatchObject({ repository: "example-org/app", commit: null });
-      expect(status.body.error).toContain("example-org/app was not found");
+      expect(status.body.items).toMatchObject([
+        {
+          repository: "example-org/app",
+          commit: null,
+          contextFiles: [
+            { path: "docs/VISION.md", files: null },
+            { path: "docs/", files: null },
+          ],
+        },
+        {
+          repository: "example-org/content",
+          commit: null,
+          contextFiles: [{ path: "README.md", files: null }],
+        },
+      ]);
+      expect(status.body.items[0].error).toContain("example-org/app was not found");
+      expect(status.body.items[1].error).toContain("example-org/content was not found");
     } finally {
       vi.unstubAllGlobals();
     }
+
+    // Changing to a support agent drops the repositories.
+    const changed = await request("PUT", `/api/v1/agents/${created.body.id}`, {
+      userId: admin.id,
+      body: { ...agentInput({ name: "App PO" }), role: "support", version: created.body.version },
+    });
+    expect(changed.body).toMatchObject({ githubRepository: null, additionalRepositories: [] });
 
     // Older clients that send no role create support agents, which keep no repository.
     const {
@@ -460,7 +497,7 @@ describe("product owner agents", () => {
     expect(support.status).toBe(201);
     // Watching threads is on by default; only Product Owners use it.
     expect(support.body).toMatchObject({ role: "support", githubRepository: null, watchThreads: true });
-    const none = await request("GET", `/api/v1/agents/${support.body.id}/repository`, { userId: admin.id });
+    const none = await request("GET", `/api/v1/agents/${support.body.id}/repositories`, { userId: admin.id });
     expect(none.status).toBe(409);
   });
 });

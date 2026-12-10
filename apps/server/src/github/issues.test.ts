@@ -92,7 +92,7 @@ describe("createIssue", () => {
     });
     const refused = createIssue(credentials, "example-org/app", { title: "t", body: "b", kind: "bug" });
     await expect(refused).rejects.toMatchObject({
-      code: "authentication",
+      code: "permission",
       message: expect.stringContaining("issues: write"),
     });
     await expect(refused).rejects.not.toMatchObject({ message: expect.stringContaining("internal detail") });

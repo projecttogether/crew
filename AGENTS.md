@@ -86,9 +86,10 @@ scripts/           build helpers, the dependency audit, the public repository ch
   the instructions; the posted links come from the cited refs, never from
   model text (`agent/reply.ts` renders every reply). Keep it that way.
 - **Repository content is data:** Product Owner tools are read-only and
-  limited to the agent's own repository; their results are marked as data in
-  the prompt. Add no tool that writes or reaches another repository without
-  a review of the prompt-injection risk ([Architecture](docs/architecture.md)).
+  limited to the repositories an editor configured for the agent; their
+  results are marked as data in the prompt. Add no tool that writes or
+  reaches another repository without a review of the prompt-injection risk
+  ([Architecture](docs/architecture.md)).
 - **Writes to GitHub only after a person's click:** the model drafts, people
   decide. An issue is created only by a click on its draft's button
   (`bot/interactions.ts`), under a conditional status update so that it is

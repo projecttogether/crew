@@ -117,7 +117,7 @@ export async function readTarball(
   return { files, truncated };
 }
 
-type Access = { authorization: string | null; kind: "app" | "anonymous" };
+export type Access = { authorization: string | null; kind: "app" | "anonymous" };
 
 /**
  * How to read a repository: an installation token of the GitHub App with
@@ -239,7 +239,8 @@ async function refresh(repo: GithubRepository, entry: CacheEntry, now: number): 
     entry.error = failure;
     entry.failedAt = now;
     // GitHub denies access (App uninstalled, repository private or gone): forget the copy.
-    if (failure.code === "not_found" || failure.code === "authentication") entry.snapshot = null;
+    if (failure.code === "not_found" || failure.code === "authentication" || failure.code === "permission")
+      entry.snapshot = null;
     if (entry.snapshot) return entry.snapshot;
     throw failure;
   }
@@ -271,8 +272,28 @@ export function getSnapshot(repo: GithubRepository, now = Date.now()): Promise<S
   return current.inflight;
 }
 
+/**
+ * How many text files of a snapshot each context file names: 1 or 0 for a
+ * file, the files in it for a folder (a path ending in `/`).
+ */
+export function contextFileMatches(
+  snapshot: Pick<Snapshot, "paths" | "files">,
+  contextFiles: string[],
+): { path: string; matches: string[] }[] {
+  return contextFiles.map((path) => ({
+    path,
+    matches: path.endsWith("/")
+      ? snapshot.paths.filter((candidate) => candidate.startsWith(path))
+      : snapshot.files.has(path)
+        ? [path]
+        : [],
+  }));
+}
+
 /** What this process knows of a repository, after a check (for the agent page). */
-export async function repositoryStatus(repo: GithubRepository): Promise<RepositoryStatus> {
+export async function repositoryStatus(
+  repo: GithubRepository & { contextFiles: string[] },
+): Promise<RepositoryStatus> {
   let error: string | null = null;
   try {
     await getSnapshot(repo);
@@ -292,5 +313,11 @@ export async function repositoryStatus(repo: GithubRepository): Promise<Reposito
     truncated: snapshot?.truncated ?? false,
     access: snapshot?.access ?? null,
     error: error ?? entry?.error?.message ?? null,
+    contextFiles: snapshot
+      ? contextFileMatches(snapshot, repo.contextFiles).map((item) => ({
+          path: item.path,
+          files: item.matches.length,
+        }))
+      : repo.contextFiles.map((path) => ({ path, files: null })),
   };
 }

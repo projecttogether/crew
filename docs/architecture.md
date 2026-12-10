@@ -95,7 +95,7 @@ goes through the thread check ([below](#watching-threads)) as in Slack.
 ## Product Owner agents
 
 An agent's role (`support` or `product_owner`) decides what `runPipeline`
-does. A Product Owner knows one product from its GitHub repository:
+does. A Product Owner knows one product from its GitHub repositories:
 
 - **When it answers:** when someone mentions the bot, top-level or in a
   thread (step 2). Its reply mode, follow-up and headline settings are
@@ -103,6 +103,14 @@ does. A Product Owner knows one product from its GitHub repository:
   `no_answer` (escalation message or silence, as for support agents),
   `drafted` ([issue drafts](#issue-drafts)) and `error`. Unasked, it may add
   one note to a thread that went quiet ([watching threads](#watching-threads)).
+- **Repositories** (`agent/repositories.ts`): the product repository
+  (`agents.github_repository`, where issue drafts go) and up to 5 more
+  (`agents.additional_repositories`, jsonb `[{repository, contextFiles}]`),
+  set by an editor. Each answer loads all snapshots at once; a repository
+  other than the product's that cannot be read is named in the prompt as
+  unreadable and the agent works with the rest. `GET
+/agents/:id/repositories` shows each one's status and which context files
+  its snapshot holds.
 - **Snapshot** (`github/snapshot.ts`): the newest commit of the default
   branch, downloaded as a tarball (`redirect: manual`; the download URL is
   fetched without the token) and unpacked in memory. Only text files are
@@ -113,31 +121,48 @@ does. A Product Owner knows one product from its GitHub repository:
   failed refresh keeps the last good snapshot. The bot refreshes the enabled
   Product Owners' snapshots every 10 minutes in the background.
 - **Access** (`github/app-auth.ts`): with the GitHub App set up (Admin ›
-  GitHub), an installation token for that one repository, with `contents:
-read` and `issues: read`, cached until 5 minutes before it expires.
-  Creating an issue takes a token of its own with only `issues: write` and
-  `metadata: read`.
+  GitHub), an installation token for one repository and the permissions a
+  call needs (`contents: read`, `issues: read`, `pull_requests: read`,
+  `actions: read` or `deployments: read`), cached until 5 minutes before
+  it expires. Creating an issue takes a token of its own with only `issues:
+write` and `metadata: read`.
   Without the App, or when the App is not installed on the repository,
   public repositories are read anonymously (GitHub's limit is 60 requests
-  per hour per address).
-- **Prompt:** the agent's instructions, its context files (default
-  `docs/VISION.md` and `CONTEXT.md`; a path ending in `/` is a folder),
-  about 60,000 characters in all with a note where they were cut, the
-  passages of its knowledge sources if it has any (the message is the
-  query), and the conversation.
+  per hour per address). When the App lacks a permission (GitHub refuses
+  the token with 422: code `permission`), a public repository's data is
+  read anonymously, and otherwise the tool tells the model which
+  permission an admin must grant.
+- **Prompt:** the current time in UTC ("It is now Thursday, 2026-12-10
+  08:15 UTC", so "the last 48 hours" has a meaning), the agent's
+  repositories, its instructions, the context files of all its
+  repositories (default `docs/VISION.md` and `CONTEXT.md`; a path ending
+  in `/` is a folder), about 60,000 characters in all with a note where
+  they were cut, the passages of its knowledge sources if it has any (the
+  message is the query), and the conversation. The thread gate's prompt
+  has no time.
 - **Tools** (`agent/repo-tools.ts`, `agent/tool-loop.ts`): read-only and
-  limited to the agent's own repository: `list_files`, `search_code`,
-  `read_file` (at most 400 lines or 40,000 characters, numbered) and
-  `search_issues`. Paths that are absolute, contain `..` or are not in the
-  snapshot are refused. The loop runs until the model calls `final_answer`,
-  with at most 12 tool calls and 150 seconds; then a last request offers
-  only `final_answer`. The fallback model takes over as for support agents.
+  limited to the agent's repositories (with more than one, each tool takes
+  a `repository` chosen from them, default the product's):
+  `list_files`, `search_code`, `read_file` (at most 400 lines or 40,000
+  characters, numbered), `search_issues`, `list_pull_requests` (open,
+  merged, closed or all, newest first, optionally since a date and
+  matching words), `list_releases`, `list_workflow_runs` (all runs or one
+  workflow's, by name or file, for example the deploy workflow; without a
+  match it lists the workflows) and `list_deployments` (with the newest
+  status of up to 10). The `list_` tools return the newest 15 to 30 items;
+  pull requests and runs say when there are more. Paths that are absolute, contain `..` or are not in the snapshot
+  are refused. The loop runs until the model calls `final_answer`, with at
+  most 12 tool calls and 150 seconds; then a last request offers only
+  `final_answer`. The fallback model takes over as for support agents.
 - **Links:** every file range read gets a ref (`F1`, `F2`, …), every issue
-  found one (`I12` for issue #12). The posted links come from the cited
-  refs: permalinks to the lines at the snapshot's commit
-  (`https://github.com/{owner}/{repo}/blob/{sha}/{path}#L{a}-L{b}`) and
-  issue URLs. Links in the answer stay links only when their URL appears in
-  the files or issues the agent read, or in its instructions.
+  or pull request found one (`I12` for issue #12, `P56` for pull request
+  #56 of the product repository; `owner/name#12` in another), every
+  release, workflow run and deployment one (`R1`, `W1`, `D1`). The posted
+  links come from the cited refs: permalinks to the lines at the
+  snapshot's commit
+  (`https://github.com/{owner}/{repo}/blob/{sha}/{path}#L{a}-L{b}`) and the
+  items' GitHub URLs. Links in the answer stay links only when their URL
+  appears in what the agent read, or in its instructions.
 
 ### Watching threads
 
@@ -192,7 +217,8 @@ threads** (on for a new Product Owner).
   the agent searches the repository's issues first (a draft without a search
   goes back to the model once; only a search that returned a result
   counts, and a draft still without one is not accepted: `no_answer`) and
-  answers with an existing issue that covers it. Otherwise `final_answer`
+  answers with an existing issue that covers it. Issues are drafted only
+  for the product repository; the search that counts is one there. Otherwise `final_answer`
   returns `draft_issue`: the kind (`feature`, `bug` or `documentation`), an
   English title (at most 80 characters) and body with sections by kind. The
   code removes Slack mentions, email addresses and phone numbers, and every
@@ -346,7 +372,8 @@ and issue drafts keep the same order ([watching threads](#watching-threads),
   year.
 - **Logs and error reports** carry identifiers, never message texts or keys.
 - **Model providers** receive the question, the thread and the passages
-  found; for Product Owners also the repository's files and issues the agent
+  found; for Product Owners also the repositories' files, issues, pull
+  requests, releases, runs and deployments the agent
   reads. With **Watch threads** on, every thread of a Product Owner's
   channels that goes quiet is sent to the agent's model (the gate), not
   only messages that mention it. Choose providers your organization allows
@@ -359,16 +386,24 @@ and issue drafts keep the same order ([watching threads](#watching-threads),
   data. They can still influence search queries and answers. A support
   agent's model cannot choose a search destination or run other tools.
   Limit each source to material its Slack audience may read.
-- **Prompt injection, Product Owners:** a repository's files and issues are
-  written by whoever can push or open issues, and the tools' results are
-  marked as data, but they can still steer the answer: what the agent
-  reads, says and links. The tools only read, and only the agent's own
-  repository (an installation token scoped to it; issue searches are
-  limited to it), so injected text cannot write anywhere or reach other
-  repositories; links still come only from what the agent read. Anyone who
-  can mention the bot in the agent's channels can read, through it, what
-  the repository holds: give a Product Owner only channels whose members
-  may read the repository, and keep secrets out of repositories.
+- **Prompt injection, Product Owners:** a repository's files, issues,
+  pull requests, releases and run names are written by whoever can push or
+  open issues, and the tools' results are marked as data, but they can
+  still steer the answer: what the agent reads, says and links. The tools
+  only read, and only the repositories an editor set for the agent: the
+  model picks one from that list, never a name of its own; each token is
+  scoped to one repository, and searches are limited to it (`repo:`, `org:`
+  and similar qualifiers are removed from the model's words, results from
+  elsewhere dropped). So injected text cannot write anywhere or reach
+  repositories outside the list; links still come only from what the agent
+  read. Text from one repository can make the agent quote another of its
+  repositories, for example a private content repository, in an answer;
+  issue drafts link only into the product repository and the prompt
+  forbids quoting the others there, but a person still reads the draft
+  before creating it. Anyone who can mention the bot in the agent's
+  channels can read, through it, what all its repositories hold: give a
+  Product Owner only channels whose members may read every one of them,
+  and keep secrets out of repositories.
 
 ## Sign-in and roles
 

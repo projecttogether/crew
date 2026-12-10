@@ -12,7 +12,7 @@ import type {
   TestRunList,
   TestSchedule,
 } from "@crew/shared/api/agents";
-import type { RepositoryStatus } from "@crew/shared/api/github";
+import type { RepositoryStatusList } from "@crew/shared/api/github";
 import { api } from "@/lib/api";
 import { slackKeys } from "@/modules/slack/api";
 import { providerKeys } from "@/modules/providers/api";
@@ -25,7 +25,7 @@ export const agentKeys = {
   tests: (id: string) => ["agents", "tests", id] as const,
   runs: (id: string) => ["agents", "test-runs", id] as const,
   run: (id: string, runId: string) => ["agents", "test-runs", id, runId] as const,
-  repository: (id: string) => ["agents", "repository", id] as const,
+  repositories: (id: string) => ["agents", "repositories", id] as const,
 };
 
 export function useAgents() {
@@ -44,11 +44,11 @@ export function useAgent(id: string) {
   return useQuery(agentQuery(id));
 }
 
-/** A Product Owner's repository as the server reads it (the first call may download it). */
-export function useAgentRepository(id: string, enabled: boolean) {
+/** A Product Owner's repositories as the server reads them, the product repository first (the first call may download them). */
+export function useAgentRepositories(id: string, enabled: boolean) {
   return useQuery({
-    queryKey: agentKeys.repository(id),
-    queryFn: () => api.get<RepositoryStatus>(`/agents/${id}/repository`),
+    queryKey: agentKeys.repositories(id),
+    queryFn: () => api.get<RepositoryStatusList>(`/agents/${id}/repositories`).then((data) => data.items),
     enabled,
     staleTime: 60_000,
     retry: false,

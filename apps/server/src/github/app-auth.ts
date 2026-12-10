@@ -5,7 +5,9 @@ import { GithubError, githubJson } from "./client";
 export type GithubAppCredentials = { appId: string; privateKey: string };
 
 /** What an installation token may do: reading for snapshots and tools, `issues: write` only to create an issue. */
-export type TokenPermissions = Partial<Record<"contents" | "issues" | "metadata", "read" | "write">>;
+export type TokenPermissions = Partial<
+  Record<"contents" | "issues" | "metadata" | "pull_requests" | "actions" | "deployments", "read" | "write">
+>;
 
 /** A key GitHub gave for a GitHub App: a PEM text with an RSA private key. */
 export function parsePrivateKey(pem: string): KeyObject {
@@ -109,7 +111,7 @@ export async function installationToken(
         .map(([permission, level]) => `${permission}: ${level}`)
         .join(", ");
       throw new GithubError(
-        "authentication",
+        "permission",
         `The GitHub App lacks a permission on ${owner}/${name} (${wanted}). Grant it in the App's settings on GitHub and accept it for the installation.`,
       );
     }

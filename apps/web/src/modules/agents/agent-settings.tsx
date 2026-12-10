@@ -1,7 +1,7 @@
 import { useId, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import { Controller, useWatch, type UseFormReturn } from "react-hook-form";
-import { RefreshCw, RotateCcw } from "lucide-react";
+import { RotateCcw } from "lucide-react";
 import {
   AGENT_ROLES,
   defaultInstructions,
@@ -36,12 +36,11 @@ import { ModelCombobox } from "@/components/model-combobox";
 import { ErrorState } from "@/components/ui/states";
 import { useIsAdmin } from "@/hooks/use-me";
 import { useT } from "@/i18n";
-import { useFormatter } from "@/lib/format";
 import { firstMessage } from "@/lib/validation";
 import { useKnowledgeSources } from "@/modules/knowledge/api";
 import { useProviders } from "@/modules/providers/api";
-import { useAgentRepository } from "./api";
 import { ChannelPicker } from "./channel-picker";
+import { RepositoriesEditor } from "./repositories-editor";
 import type { AgentFormValues } from "./form";
 import { messages } from "./messages";
 
@@ -171,83 +170,6 @@ function KnowledgeList({ form }: { form: AgentForm }) {
   );
 }
 
-/** What the server read from a saved Product Owner's repository. */
-function RepositoryStatusView({ agent }: { agent: Agent }) {
-  const t = useT(messages);
-  const format = useFormatter();
-  const status = useAgentRepository(agent.id, true);
-  const data = status.data;
-  return (
-    <div className="grid gap-3" aria-live="polite">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="text-sm font-medium">{t("repositoryStatus")}</span>
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          disabled={status.isFetching}
-          onClick={() => void status.refetch()}
-        >
-          <RefreshCw />
-          {t("repositoryRefresh")}
-        </Button>
-      </div>
-      {status.isLoading ? (
-        <p className="text-muted-foreground text-sm">{t("repositoryLoading")}</p>
-      ) : status.isError ? (
-        <ErrorState error={status.error} onRetry={() => void status.refetch()} />
-      ) : data ? (
-        <>
-          {data.commit ? (
-            <dl className="grid grid-cols-[auto_1fr] items-center gap-x-4 gap-y-2 text-sm">
-              <dt className="text-muted-foreground">{t("repositoryBranch")}</dt>
-              <dd className="font-mono">{data.branch}</dd>
-              <dt className="text-muted-foreground">{t("repositoryCommit")}</dt>
-              <dd>
-                <a
-                  className="font-mono underline-offset-4 hover:underline"
-                  href={`https://github.com/${data.repository}/commit/${data.commit}`}
-                  target="_blank"
-                  rel="noreferrer noopener"
-                >
-                  {data.commit.slice(0, 7)}
-                </a>
-              </dd>
-              {data.fetchedAt ? (
-                <>
-                  <dt className="text-muted-foreground">{t("repositoryFetched")}</dt>
-                  <dd>{format.relative(data.fetchedAt)}</dd>
-                </>
-              ) : null}
-              {data.files !== null ? (
-                <>
-                  <dt className="text-muted-foreground">{t("repositoryFiles")}</dt>
-                  <dd>
-                    {data.truncated
-                      ? t("repositoryFilesTruncated", { count: format.number(data.files) })
-                      : format.number(data.files)}
-                  </dd>
-                </>
-              ) : null}
-              {data.access ? (
-                <>
-                  <dt className="text-muted-foreground">{t("repositoryAccess")}</dt>
-                  <dd>{t(`repositoryAccess_${data.access}`)}</dd>
-                </>
-              ) : null}
-            </dl>
-          ) : null}
-          {data.error ? (
-            <Alert variant="destructive">
-              <AlertDescription>{data.error}</AlertDescription>
-            </Alert>
-          ) : null}
-        </>
-      ) : null}
-    </div>
-  );
-}
-
 /** The fields of an agent: every part of AgentInput. */
 export function AgentSettings(props: { form: AgentForm; agent: Agent | null; deleteSection?: ReactNode }) {
   const t = useT(messages);
@@ -259,8 +181,6 @@ export function AgentSettings(props: { form: AgentForm; agent: Agent | null; del
     name: ["role", "providerId", "fallbackProviderId", "noAnswerMode", "headlineThreads"],
   });
   const productOwner = role === "product_owner";
-  // The status belongs to the saved repository, not to one typed but not saved.
-  const savedRepository = props.agent?.role === "product_owner" ? props.agent.githubRepository : null;
   const knownNames = Object.fromEntries(
     (props.agent?.channels ?? []).map((channel) => [channel.id, channel.name]),
   );
@@ -435,44 +355,9 @@ export function AgentSettings(props: { form: AgentForm; agent: Agent | null; del
       </Section>
 
       {productOwner ? (
-        <Section title={t("sectionRepository")} description={t("sectionRepositoryHint")}>
-          <Field data-invalid={errors.githubRepository ? true : undefined}>
-            <FieldLabel htmlFor={`${id}-repository`}>{t("githubRepository")}</FieldLabel>
-            <Input
-              id={`${id}-repository`}
-              maxLength={140}
-              autoComplete="off"
-              spellCheck={false}
-              placeholder="example-org/example-app"
-              className="font-mono md:max-w-md"
-              aria-invalid={errors.githubRepository ? true : undefined}
-              aria-describedby={`${id}-repository-hint`}
-              {...form.register("githubRepository")}
-            />
-            <FieldDescription id={`${id}-repository-hint`}>{t("githubRepositoryHint")}</FieldDescription>
-            <FieldError errors={[errors.githubRepository]} />
-          </Field>
-          <Field data-invalid={errors.contextFiles ? true : undefined}>
-            <FieldLabel htmlFor={`${id}-context-files`}>{t("contextFiles")}</FieldLabel>
-            <Textarea
-              id={`${id}-context-files`}
-              rows={4}
-              spellCheck={false}
-              className="font-mono text-sm"
-              aria-invalid={errors.contextFiles ? true : undefined}
-              aria-describedby={`${id}-context-files-hint`}
-              {...form.register("contextFiles")}
-            />
-            <FieldDescription id={`${id}-context-files-hint`}>{t("contextFilesHint")}</FieldDescription>
-            {firstMessage(errors.contextFiles) ? (
-              <FieldError>{firstMessage(errors.contextFiles)}</FieldError>
-            ) : null}
-          </Field>
-          {props.agent && savedRepository ? (
-            <RepositoryStatusView key={savedRepository} agent={props.agent} />
-          ) : (
-            <p className="text-muted-foreground text-sm">{t("repositorySaveFirst")}</p>
-          )}
+        <Section title={t("sectionRepositories")} description={t("sectionRepositoriesHint")}>
+          <RepositoriesEditor form={form} agent={props.agent} />
+          <FieldDescription>{t("contextFilesHint")}</FieldDescription>
         </Section>
       ) : null}
 

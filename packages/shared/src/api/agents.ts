@@ -73,6 +73,31 @@ export const contextFileSchema = z
 /** Files a new Product Owner agent always reads: the product vision and the repository's context. */
 export const DEFAULT_CONTEXT_FILES = ["docs/VISION.md", "CONTEXT.md"];
 
+/** Context files per repository, at most. */
+export const MAX_CONTEXT_FILES = 20;
+/** Repositories a Product Owner reads besides its product repository, at most. */
+export const MAX_ADDITIONAL_REPOSITORIES = 5;
+
+/**
+ * Another repository a Product Owner reads, e.g. the product's content or
+ * deployment repository: its files, issues, pull requests, releases,
+ * workflow runs and deployments. Issue drafts still go to the product
+ * repository.
+ */
+export const additionalRepositorySchema = z.object({
+  repository: z.string(),
+  contextFiles: z.array(z.string()),
+});
+export type AdditionalRepository = z.infer<typeof additionalRepositorySchema>;
+
+export const additionalRepositoryInputSchema = z.object({
+  repository: githubRepositorySchema,
+  contextFiles: z.array(contextFileSchema).max(MAX_CONTEXT_FILES).default([]),
+});
+
+/** `owner/name` compared as GitHub does: without regard to case. */
+export const sameRepository = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+
 /** How often the bot runs an agent's saved tests by itself. */
 export const TEST_SCHEDULES = ["off", "weekly", "monthly"] as const;
 export const testScheduleSchema = z.enum(TEST_SCHEDULES);
@@ -116,6 +141,8 @@ export const agentSchema = z.object({
   githubRepository: z.string().nullable(),
   /** Product Owner: files (or folders, ending in `/`) of the repository that go into every prompt. */
   contextFiles: z.array(z.string()),
+  /** Product Owner: more repositories it reads, each with its own context files. */
+  additionalRepositories: z.array(additionalRepositorySchema),
   /** Product Owner: read threads that went quiet and post a note when it adds something. */
   watchThreads: z.boolean(),
   /** Increases with every change; send it back with an update to detect conflicting edits. */
@@ -161,7 +188,11 @@ export const agentInputSchema = z
         githubRepositorySchema.nullable(),
       )
       .default(null),
-    contextFiles: z.array(contextFileSchema).max(20).default(DEFAULT_CONTEXT_FILES),
+    contextFiles: z.array(contextFileSchema).max(MAX_CONTEXT_FILES).default(DEFAULT_CONTEXT_FILES),
+    additionalRepositories: z
+      .array(additionalRepositoryInputSchema)
+      .max(MAX_ADDITIONAL_REPOSITORIES)
+      .default([]),
     watchThreads: z.boolean().default(true),
   })
   .superRefine((value, ctx) => {
@@ -170,6 +201,19 @@ export const agentInputSchema = z
         code: "custom",
         path: ["githubRepository"],
         message: "Enter the product's repository, e.g. example-org/example-app",
+      });
+    }
+    if (value.role === "product_owner") {
+      const seen = value.githubRepository ? [value.githubRepository] : [];
+      value.additionalRepositories.forEach((entry, index) => {
+        if (seen.some((repository) => sameRepository(repository, entry.repository))) {
+          ctx.addIssue({
+            code: "custom",
+            path: ["additionalRepositories", index, "repository"],
+            message: "This repository is listed twice",
+          });
+        }
+        seen.push(entry.repository);
       });
     }
     if (value.enabled) {

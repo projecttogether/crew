@@ -46,7 +46,12 @@ function build(
     const row = providerId ? providerRows.get(providerId) : undefined;
     return row && model?.trim() ? { connection: providerConnection(row), model: model.trim() } : null;
   };
+  const productOwner = fields.role === "product_owner";
   const [owner, name] = fields.githubRepository?.split("/") ?? [];
+  const repository =
+    productOwner && owner && name
+      ? { owner, name, credentials: github, contextFiles: fields.contextFiles }
+      : null;
   return {
     id,
     name: fields.name,
@@ -69,11 +74,16 @@ function build(
       const row = sourceRows.get(sourceId);
       return row ? [sourceConnection(row)] : [];
     }),
-    repository:
-      fields.role === "product_owner" && owner && name
-        ? { owner, name, credentials: github, contextFiles: fields.contextFiles }
-        : null,
-    watchThreads: fields.role === "product_owner" && fields.watchThreads,
+    repository,
+    additionalRepositories: repository
+      ? fields.additionalRepositories.flatMap((entry) => {
+          const [extraOwner, extraName] = entry.repository.split("/");
+          return extraOwner && extraName
+            ? [{ owner: extraOwner, name: extraName, credentials: github, contextFiles: entry.contextFiles }]
+            : [];
+        })
+      : [],
+    watchThreads: productOwner && fields.watchThreads,
   };
 }
 
@@ -143,6 +153,7 @@ export async function loadAgentRuntimes(db: DbOrTx, onlyId?: string): Promise<Ag
         readImages: row.readImages,
         githubRepository: row.githubRepository,
         contextFiles: row.contextFiles,
+        additionalRepositories: row.additionalRepositories,
         watchThreads: row.watchThreads,
       },
       channels.filter((channel) => channel.agentId === row.id).map((channel) => channel.channelId),
