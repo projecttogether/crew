@@ -7,6 +7,7 @@ import {
   type JsonRequest,
   type LlmClient,
   type ProviderConnection,
+  type ToolRequest,
 } from "../llm";
 import { clearSnapshotsForTests } from "../github/snapshot";
 import { tarball } from "../test/github";
@@ -399,7 +400,8 @@ describe("runPipeline for a Product Owner", () => {
     const prompt = JSON.stringify(calls[0]!.request.messages[0]);
     expect(prompt).toContain('<context_files repository=\\"example-org/content\\"');
     expect(prompt).toContain('<file path=\\"docs/deployment.md\\" ref=\\"F2\\">');
-    const tool = calls[0]!.request.tools?.find((item) => item.name === "list_deployments");
+    const { tools } = calls[0]!.request as unknown as ToolRequest;
+    const tool = tools.find((item) => item.name === "list_deployments");
     expect(tool?.inputSchema).toMatchObject({
       properties: { repository: { enum: ["example-org/app", "example-org/content", "example-org/gone"] } },
     });

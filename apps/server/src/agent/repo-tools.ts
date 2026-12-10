@@ -562,8 +562,10 @@ export function repositoryTools(repositories: LoadedRepository[], refs: RefBook)
         base?: { ref?: string };
       };
       let pulls: Pull[];
-      let full = false;
-      if (words) {
+      let full: boolean;
+      // Merged and closed ones through the search, which filters by state and
+      // time: a list sorted by update can bury them under other updates.
+      if (words || state === "merged" || state === "closed") {
         const qualifiers = { open: "is:open", merged: "is:merged", closed: "is:closed is:unmerged", all: "" }[
           state
         ];
@@ -571,13 +573,14 @@ export function repositoryTools(repositories: LoadedRepository[], refs: RefBook)
           ? ` ${state === "merged" ? "merged" : state === "closed" ? "closed" : "updated"}:>=${since.toISOString().slice(0, 19)}Z`
           : "";
         const q = `repo:${own} is:pr ${qualifiers}${dated} ${words}`.replace(/\s+/g, " ");
-        const data = await readApi<{ items: Pull[] }>(
+        const data = await readApi<{ total_count?: number; items: Pull[] }>(
           repo,
           { pull_requests: "read" },
-          `/search/issues?per_page=${MAX_PULL_REQUESTS}&sort=updated&order=desc&q=${encodeURIComponent(q)}`,
+          `/search/issues?per_page=${MAX_PULL_REQUESTS}&sort=updated&order=desc&q=${encodeURIComponent(q.trim())}`,
           "search the pull requests",
         );
         pulls = data.items.filter((item) => inRepositoryApi(item.repository_url, own));
+        full = (data.total_count ?? 0) > data.items.length;
       } else {
         const listed = state === "open" ? "open" : state === "all" ? "all" : "closed";
         const page = await readApi<Pull[]>(
@@ -874,7 +877,12 @@ export function repositoryTools(repositories: LoadedRepository[], refs: RefBook)
         const title = `${sameRepository(own, product) ? "" : `${own} `}${target} ← ${deployment.ref ?? "?"}`;
         return `ref ${refs.deployment(own, deployment.id, title, url, text)}: ${text}`;
       });
-      return `${shown.length} ${scope}:\n\n${entries.join("\n\n")}`;
+      // A full page whose oldest is still in time may go on beyond it.
+      const more =
+        deployments.length === MAX_DEPLOYMENTS && after(deployments.at(-1)?.created_at, since)
+          ? "\n(more exist; narrow with since or environment)"
+          : "";
+      return `${shown.length} ${scope}:\n\n${entries.join("\n\n")}${more}`;
     },
   };
 

@@ -292,26 +292,56 @@ describe("list_pull_requests", () => {
     ...fields,
   });
 
-  it("lists merged pull requests since a time, newest updates first", async () => {
+  const search = (q: string) =>
+    `GET ${API}/search/issues?per_page=30&sort=updated&order=desc&q=${encodeURIComponent(q)}`;
+  const found = (item: Record<string, unknown>, merged: string | null = null) => ({
+    ...item,
+    repository_url: "https://api.github.com/repos/example-org/app",
+    pull_request: { merged_at: merged },
+  });
+
+  it("finds merged pull requests since a time with GitHub's search", async () => {
     const urls = github({
-      [`GET ${API}/repos/example-org/app/pulls?state=closed&sort=updated&direction=desc&per_page=50`]: () =>
-        Response.json([
-          pull(56, { merged_at: "2026-12-10T06:53:59Z", closed_at: "2026-12-10T06:53:59Z" }),
-          pull(55, { closed_at: "2026-12-09T12:00:00Z" }),
-          pull(40, { merged_at: "2026-12-07T09:00:00Z", closed_at: "2026-12-07T09:00:00Z" }),
-        ]),
+      [search("repo:example-org/app is:pr is:merged merged:>=2026-12-08T08:00:00Z")]: () =>
+        Response.json({
+          total_count: 31,
+          items: [
+            found(
+              pull(56, { merged_at: undefined, closed_at: "2026-12-10T06:53:59Z", base: undefined }),
+              "2026-12-10T06:53:59Z",
+            ),
+          ],
+        }),
+      [search("repo:example-org/app is:pr is:closed is:unmerged")]: () =>
+        Response.json({ total_count: 1, items: [found(pull(55, { closed_at: "2026-12-09T12:00:00Z" }))] }),
     });
     const { run, refs } = toolsFor({});
     const listed = await run("list_pull_requests", { state: "merged", since: "2026-12-08T08:00:00Z" });
     expect(urls).toHaveLength(1);
     expect(listed).toBe(
-      "1 merged pull requests since 2026-12-08 08:00 UTC:\n\nref P56: #56 [merged 2026-12-10 06:53 UTC] Change 56\nby dev-one · into main · labels: enhancement\nhttps://github.com/example-org/app/pull/56\nAdds the thing.",
+      "1 merged pull requests since 2026-12-08 08:00 UTC:\n\nref P56: #56 [merged 2026-12-10 06:53 UTC] Change 56\nby dev-one · labels: enhancement\nhttps://github.com/example-org/app/pull/56\nAdds the thing.\n(more exist; narrow with since, state or query)",
     );
     expect(refs.sources).toMatchObject([
       { ref: "P56", title: "#56 Change 56", url: "https://github.com/example-org/app/pull/56" },
     ]);
-    expect(await run("list_pull_requests", { state: "closed" })).toContain(
-      "ref P55: #55 [closed 2026-12-09 12:00 UTC]",
+    const closed = await run("list_pull_requests", { state: "closed" });
+    expect(closed).toContain("ref P55: #55 [closed 2026-12-09 12:00 UTC]");
+    expect(closed).not.toContain("more exist");
+  });
+
+  it("lists open pull requests, newest updates first", async () => {
+    github({
+      [`GET ${API}/repos/example-org/app/pulls?state=open&sort=updated&direction=desc&per_page=50`]: () =>
+        Response.json([
+          pull(57, { state: "open" }),
+          pull(30, { state: "open", updated_at: "2026-11-01T00:00:00Z" }),
+        ]),
+    });
+    const { run } = toolsFor({});
+    const listed = await run("list_pull_requests", { state: "open", since: "2026-12-08" });
+    expect(listed).toContain("1 open pull requests since 2026-12-08 00:00 UTC");
+    expect(listed).toContain(
+      "ref P57: #57 [open, opened 2026-12-01 08:00 UTC, updated 2026-12-09 10:00 UTC]",
     );
   });
 
@@ -456,6 +486,23 @@ describe("list_deployments", () => {
       },
       { ref: "D2", url: null },
     ]);
+  });
+
+  it("says when more deployments exist than it lists", async () => {
+    const deployments = Array.from({ length: 20 }, (_, index) => ({
+      id: 100 - index,
+      environment: "staging",
+      ref: "main",
+      created_at: `2026-12-10T${String(20 - index).padStart(2, "0")}:00:00Z`,
+    }));
+    github({
+      [`GET ${API}/repos/example-org/app/deployments?per_page=20`]: () => Response.json(deployments),
+    });
+    const { run } = toolsFor({});
+    expect(await run("list_deployments", { since: "2026-12-10" })).toMatch(
+      /^20 deployments since 2026-12-10 00:00 UTC:[\s\S]*\n\(more exist; narrow with since or environment\)$/,
+    );
+    expect(await run("list_deployments", { since: "2026-12-10T10:00:00Z" })).not.toContain("more exist");
   });
 
   it("points to workflow runs when a repository has no deployments", async () => {
