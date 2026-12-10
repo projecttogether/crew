@@ -454,13 +454,35 @@ describe("pages", () => {
     expect(within(infra).getByText("Not saved yet")).toBeInTheDocument();
     expect(screen.getByText("3 repositories · 4 context files")).toBeInTheDocument();
 
-    // The content repository becomes the product repository.
+    // The content repository becomes the product repository; what was typed
+    // in a card but not added moves with its card.
+    await userEvent.type(
+      within(content).getByRole("textbox", { name: "Add a context file to example-org/content" }),
+      "docs/pending.md",
+    );
     await userEvent.click(within(content).getByRole("button", { name: "Actions for example-org/content" }));
     await userEvent.click(await screen.findByRole("menuitem", { name: "Make product repository" }));
+    const newProduct = screen.getByRole("listitem", { name: "Product repository: example-org/content" });
     expect(
-      screen.getByRole("listitem", { name: "Product repository: example-org/content" }),
-    ).toBeInTheDocument();
-    expect(screen.getByRole("listitem", { name: "example-org/app" })).toBeInTheDocument();
+      within(newProduct).getByRole("textbox", { name: "Add a context file to example-org/content" }),
+    ).toHaveValue("docs/pending.md");
+    const app = screen.getByRole("listitem", { name: "example-org/app" });
+    expect(within(app).getByRole("textbox", { name: "Add a context file to example-org/app" })).toHaveValue(
+      "",
+    );
+
+    // Removing a card leaves the others' typed text where it was.
+    await userEvent.type(
+      within(infra).getByRole("textbox", { name: "Add a context file to example-org/infra" }),
+      "infra.md",
+    );
+    await userEvent.click(within(app).getByRole("button", { name: "Actions for example-org/app" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Remove" }));
+    expect(
+      within(screen.getByRole("listitem", { name: "example-org/infra" })).getByRole("textbox", {
+        name: "Add a context file to example-org/infra",
+      }),
+    ).toHaveValue("infra.md");
   });
 
   it("shows the test runs with the change since the run before, and one in detail", async () => {

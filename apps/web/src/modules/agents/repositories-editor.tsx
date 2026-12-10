@@ -1,4 +1,4 @@
-import { useId, useState, type KeyboardEvent } from "react";
+import { useId, useRef, useState, type KeyboardEvent } from "react";
 import { Controller, useFormState, type UseFormReturn } from "react-hook-form";
 import {
   ArrowUpToLine,
@@ -73,6 +73,10 @@ export function RepositoriesEditor(props: { form: AgentForm; agent: Agent | null
   const saved = savedRepositories(props.agent);
   const status = useAgentRepositories(props.agent?.id ?? "", saved.length > 0);
   const { errors } = useFormState({ control: props.form.control, name: "repositories" });
+  // One key per card that moves with its repository, so what is typed in a
+  // card stays with it when cards are reordered or removed.
+  const keys = useRef<number[]>([]);
+  const nextKey = useRef(0);
 
   return (
     <Controller
@@ -80,11 +84,18 @@ export function RepositoriesEditor(props: { form: AgentForm; agent: Agent | null
       name="repositories"
       render={({ field }) => {
         const repositories = field.value;
+        while (keys.current.length < repositories.length) keys.current.push(nextKey.current++);
+        keys.current.length = repositories.length;
         const update = (index: number, next: RepositoryFormValue) =>
           field.onChange(repositories.map((entry, at) => (at === index ? next : entry)));
-        const remove = (index: number) => field.onChange(repositories.filter((_, at) => at !== index));
-        const makeProduct = (index: number) =>
+        const remove = (index: number) => {
+          keys.current = keys.current.filter((_, at) => at !== index);
+          field.onChange(repositories.filter((_, at) => at !== index));
+        };
+        const makeProduct = (index: number) => {
+          keys.current = [keys.current[index]!, ...keys.current.filter((_, at) => at !== index)];
           field.onChange([repositories[index]!, ...repositories.filter((_, at) => at !== index)]);
+        };
         const contextFileCount = repositories.reduce((sum, entry) => sum + entry.contextFiles.length, 0);
         const named = repositories.filter((entry) => entry.repository.trim()).length;
 
@@ -118,8 +129,7 @@ export function RepositoriesEditor(props: { form: AgentForm; agent: Agent | null
                 const savedFiles = saved.find((item) => sameRepository(item.repository, entry.repository));
                 return (
                   <RepositoryCard
-                    // By position: a card keeps its state while its name is typed.
-                    key={index}
+                    key={keys.current[index]}
                     index={index}
                     entry={entry}
                     others={repositories.filter((_, at) => at !== index).map((item) => item.repository)}
