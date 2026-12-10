@@ -79,6 +79,38 @@ function toOpenAiToolMessages(system: string, messages: ToolMessage[]): OpenAI.C
   return result;
 }
 
+/**
+ * The text of a reply. OpenAI sends a string; Mistral's reasoning models
+ * (e.g. mistral-large-4, Magistral) send a list of chunks: "thinking" chunks
+ * with the reasoning, then "text" chunks with the answer. Only the answer
+ * counts.
+ */
+export function replyText(content: unknown): string {
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return "";
+  return content
+    .map((chunk: unknown) =>
+      typeof chunk === "object" &&
+      chunk !== null &&
+      (chunk as { type?: unknown }).type === "text" &&
+      typeof (chunk as { text?: unknown }).text === "string"
+        ? (chunk as { text: string }).text
+        : "",
+    )
+    .join("");
+}
+
+/**
+ * Whether a listed model can chat. Mistral's list says what each model can
+ * do (`capabilities.completion_chat`) and includes speech, OCR and embedding
+ * models that cannot; OpenAI's says nothing, so its models all stay.
+ */
+function canChat(model: object): boolean {
+  const capabilities = (model as { capabilities?: unknown }).capabilities;
+  if (typeof capabilities !== "object" || capabilities === null) return true;
+  return (capabilities as { completion_chat?: unknown }).completion_chat !== false;
+}
+
 /** The arguments of a tool call: parsed JSON, or the text itself when it is not JSON (the loop reports it). */
 function parseArguments(text: string): unknown {
   try {
@@ -153,7 +185,7 @@ export function openAiClient(connection: ProviderConnection): LlmClient {
     });
     const choice = completion.choices[0];
     return {
-      text: choice?.message.content ?? "",
+      text: replyText(choice?.message.content),
       inputTokens: completion.usage?.prompt_tokens ?? 0,
       outputTokens: completion.usage?.completion_tokens ?? 0,
       refused: Boolean(choice?.message.refusal) || choice?.finish_reason === "content_filter",
@@ -187,7 +219,7 @@ export function openAiClient(connection: ProviderConnection): LlmClient {
       });
     }
     return {
-      text: choiceResult?.message.content ?? "",
+      text: replyText(choiceResult?.message.content),
       toolCalls,
       inputTokens: completion.usage?.prompt_tokens ?? 0,
       outputTokens: completion.usage?.completion_tokens ?? 0,
@@ -224,7 +256,9 @@ export function openAiClient(connection: ProviderConnection): LlmClient {
     async listModels() {
       try {
         const models: { id: string; name: string | null }[] = [];
-        for await (const model of client.models.list()) models.push({ id: model.id, name: null });
+        for await (const model of client.models.list()) {
+          if (canChat(model)) models.push({ id: model.id, name: null });
+        }
         return models.sort((a, b) => a.id.localeCompare(b.id));
       } catch (error) {
         throw mapOpenAiError(error);
