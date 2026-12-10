@@ -292,7 +292,11 @@ tool choice gets `auto`, and the loop asks again for `final_answer` when the
 model answers in text. Anthropic models that reject a forced tool choice
 (Claude Sonnet 5.5, Opus 5.5) get `auto` and a line in the system prompt that
 names the tool to call; the adapter remembers such a model until the process
-restarts.
+restarts. Mistral's reasoning models (`mistral-large-4`, Magistral) send
+their reply as chunks, their reasoning in `thinking` chunks and the answer in
+`text` chunks; the adapter keeps only the text. A provider's model list
+leaves out models that its API marks as unable to chat (Mistral's
+`capabilities.completion_chat`: speech, OCR and embedding models).
 
 ## Configuration changes
 

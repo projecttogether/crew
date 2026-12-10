@@ -124,6 +124,58 @@ describe("OpenAI-compatible adapter", () => {
     expect(retry.at(-2)).toEqual({ role: "assistant", content: '{"ok": "yes"}' });
   });
 
+  it("reads the answer of a Mistral reasoning model, which comes as thinking and text chunks", async () => {
+    handler = () => ({
+      status: 200,
+      body: {
+        ...completion(""),
+        choices: [
+          {
+            index: 0,
+            finish_reason: "stop",
+            message: {
+              role: "assistant",
+              tool_calls: null,
+              content: [
+                {
+                  type: "thinking",
+                  thinking: [{ type: "text", text: 'They want {"ok": false}.' }],
+                  closed: true,
+                },
+                { type: "text", text: '{"ok":' },
+                { type: "text", text: " true}" },
+              ],
+            },
+          },
+        ],
+      },
+    });
+    const client = llmClient({ kind: "mistral", name: "Mistral", baseUrl: `${baseUrl}/v1`, apiKey: "m" });
+    const result = await generateJson(client, request, schema);
+    expect(result.value).toEqual({ ok: true });
+    expect(requests).toHaveLength(1);
+  });
+
+  it("lists only the models that can chat when the API says what each can do", async () => {
+    handler = () => ({
+      status: 200,
+      body: {
+        object: "list",
+        data: [
+          { id: "mistral-medium-latest", object: "model", capabilities: { completion_chat: true } },
+          { id: "mistral-embed", object: "model", capabilities: { completion_chat: false, embedding: true } },
+          { id: "voxtral-mini-tts-3", object: "model", capabilities: { completion_chat: false } },
+          { id: "gpt-6", object: "model" },
+        ],
+      },
+    });
+    const client = llmClient({ kind: "mistral", name: "Mistral", baseUrl: `${baseUrl}/v1`, apiKey: "m" });
+    expect(await client.listModels()).toEqual([
+      { id: "gpt-6", name: null },
+      { id: "mistral-medium-latest", name: null },
+    ]);
+  });
+
   it("maps a rejected key to an authentication error", async () => {
     handler = () => ({ status: 401, body: { error: { message: "bad key" } } });
     const client = llmClient({ kind: "openai", name: "OpenAI", baseUrl: `${baseUrl}/v1`, apiKey: "wrong" });
@@ -319,6 +371,41 @@ describe("tool calling", () => {
         },
         { role: "tool", tool_call_id: "call_1", content: "<tool_result>…</tool_result>" },
       ],
+    });
+  });
+
+  it("OpenAI-compatible: reads the text next to the tool calls of a Mistral reasoning model", async () => {
+    handler = () => ({
+      status: 200,
+      body: {
+        ...completion(""),
+        choices: [
+          {
+            index: 0,
+            finish_reason: "tool_calls",
+            message: {
+              role: "assistant",
+              content: [
+                { type: "thinking", thinking: [{ type: "text", text: "I should read it." }], closed: true },
+                { type: "text", text: "Let me look." },
+              ],
+              tool_calls: [
+                {
+                  id: "abc123XYZ",
+                  type: "function",
+                  function: { name: "read_file", arguments: '{"path":"a"}' },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    });
+    const client = llmClient({ kind: "mistral", name: "Mistral", baseUrl: `${baseUrl}/v1`, apiKey: "m" });
+    const response = await client.chatTools(toolRequest);
+    expect(response).toMatchObject({
+      text: "Let me look.",
+      toolCalls: [{ id: "abc123XYZ", name: "read_file", input: { path: "a" } }],
     });
   });
 
