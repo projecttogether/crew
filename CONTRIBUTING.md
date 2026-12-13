@@ -78,7 +78,7 @@ changes.
 Every commit on `main` that passes CI is built and deployed; there are no
 releases (`docs/deployment.md`, Builds and deploys). The Deploy workflow
 uploads the source maps to the Sentry project
-`projecttogether/crew` with the secret `SENTRY_AUTH_TOKEN`
+`crew` in the organization set by the Actions variable `SENTRY_ORG` with the secret `SENTRY_AUTH_TOKEN`
 (Dockerfile); without the secret, it uploads nothing.
 
 ## Data, secrets and privacy

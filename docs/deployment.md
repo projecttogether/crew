@@ -510,7 +510,7 @@ With `SENTRY_DSN` set, the server and the admin interface send error reports
 to Sentry (or a compatible service). The release is
 `crew@<commit>` for the images of the Deploy workflow, unless
 `SENTRY_RELEASE` is set. The Deploy workflow uploads the source maps to the
-Sentry project `projecttogether/crew` when the secret
+Sentry project `crew` in the organization set by the Actions variable `SENTRY_ORG` when the secret
 `SENTRY_AUTH_TOKEN` (an organization token) is set; without it, nothing is
 uploaded. Reports carry no message texts, answers or keys.
 
