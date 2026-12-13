@@ -32,7 +32,7 @@ env:
   IMAGE: ghcr.io/projecttogether/crew
   # Builds upload their source maps to this Sentry project when the secret
   # SENTRY_AUTH_TOKEN (an organization token) is set.
-  SENTRY_ORG: projecttogether
+  SENTRY_ORG: ${{ vars.SENTRY_ORG }}
   SENTRY_PROJECT: crew
 
 jobs:
