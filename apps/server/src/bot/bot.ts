@@ -157,8 +157,11 @@ export class Bot {
     const old = this.socket;
     this.socket = null;
     if (old) {
-      old.removeAllListeners();
+      // Its own listeners finish the disconnect: remove them only afterwards.
       await old.disconnect().catch(() => undefined);
+      old.removeAllListeners();
+      // The tokens changed again meanwhile: that change made its own connection.
+      if (this.fingerprint !== (current.slack?.fingerprint ?? null)) return;
     }
     if (!current.slack) {
       this.web = null;
