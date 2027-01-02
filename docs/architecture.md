@@ -406,7 +406,8 @@ and issue drafts keep the same order ([watching threads](#watching-threads),
   removes Slack mentions and unread links; a person reads the draft before
   clicking **Create issue**.
 - **Prompt injection:** retrieved passages and Slack messages are marked as
-  data. They can still influence search queries and answers. A support
+  data, and cannot end their block of the prompt or pose as another
+  message (`asData`, `messageText` in `agent/prompts.ts`). They can still influence search queries and answers. A support
   agent's model cannot choose a search destination or run other tools.
   Limit each source to material its Slack audience may read.
 - **Prompt injection, Product Owners:** a repository's files, issues,
