@@ -291,9 +291,10 @@ export function draftMessage(view: DraftView): { text: string; blocks: SlackBloc
     });
   }
   if (actions.length) blocks.push({ type: "actions", elements: actions });
+  // Slack reads markup in the notification text too, e.g. a broadcast to the channel.
   const text =
     view.status === "failed"
-      ? `Could not create the issue: ${title}`
-      : `Issue draft (${label.toLowerCase()}): ${title}`;
+      ? `Could not create the issue: ${escapeMrkdwn(title)}`
+      : `Issue draft (${label.toLowerCase()}): ${escapeMrkdwn(title)}`;
   return { text, blocks };
 }
