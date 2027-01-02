@@ -46,7 +46,10 @@ export type ToolLoopResult<T> = {
   value: T;
   /** The tools called, in order, with their input and whether they returned a result (not an error). */
   calls: { name: string; input: unknown; ok: boolean }[];
-  /** The results the model got, as text. */
+  /**
+   * The results the model got, as text: what it read, whose URLs an answer may
+   * link. Without errors, which repeat the model's own input.
+   */
   outputs: string[];
 };
 
@@ -169,7 +172,7 @@ export async function runToolLoop<T>(options: ToolLoopOptions<T>): Promise<ToolL
         }
       }
       entry.ok = !isError;
-      outputs.push(text);
+      if (!isError) outputs.push(text);
       results.push({ callId: call.id, content: wrapResult(call.name, text), isError });
     }
     messages.push({ role: "tool", results });

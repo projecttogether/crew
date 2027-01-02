@@ -162,7 +162,10 @@ write` and `metadata: read`.
   snapshot's commit
   (`https://github.com/{owner}/{repo}/blob/{sha}/{path}#L{a}-L{b}`) and the
   items' GitHub URLs. Links in the answer stay links only when their URL
-  appears in what the agent read, or in its instructions.
+  appears in what the agent read, or in its instructions. What a tool
+  repeats of the model's own input does not count as read (`echoed` in
+  `agent/repo-tools.ts`): otherwise injected text could have the agent
+  search for a URL with private text in it and then link it.
 
 ### Watching threads
 
