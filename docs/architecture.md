@@ -394,6 +394,7 @@ and issue drafts keep the same order ([watching threads](#watching-threads),
   they are created or cancelled); ids, status and the issue's number stay a
   year.
 - **Logs and error reports** carry identifiers, never message texts or keys.
+  The sign-in library writes through the app's logger too (`auth/log.ts`).
 - **Model providers** receive the question, the thread and the passages
   found; for Product Owners also the repositories' files, issues, pull
   requests, releases, runs and deployments the agent
