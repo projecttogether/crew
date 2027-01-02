@@ -224,13 +224,13 @@ const repositorySchema = z.string().max(140).nullish();
  * Reads from GitHub's API for one of the agent's repositories with a token of
  * the GitHub App that has only `permissions`. When the App's installation
  * lacks the permission, a public repository is read anonymously; failures
- * become a ToolInputError the model can report.
+ * become a ToolInputError the model can report, `failure` and the reason.
  */
 async function readApi<T>(
   repo: GithubRepository,
   permissions: TokenPermissions,
   path: string,
-  what: string,
+  failure: string,
 ): Promise<T> {
   // Set in the inner catch; read in the outer one.
   let denied = null as GithubError | null;
@@ -246,8 +246,10 @@ async function readApi<T>(
     return await githubJson<T>({ path, authorization: access.authorization }, notFoundMessage(repo, access));
   } catch (error) {
     if (error instanceof GithubError) {
-      const reason = denied && error.code === "not_found" ? denied.message : error.message;
-      throw new ToolInputError(`Could not ${what}: ${reason}`);
+      // A private repository read anonymously: 404, and 422 from the search.
+      const hidden = error.code === "not_found" || error.code === "unprocessable";
+      const reason = denied && hidden ? denied.message : error.message;
+      throw new ToolInputError(`${failure}: ${reason}`);
     }
     throw error;
   }
@@ -457,8 +459,7 @@ export function repositoryTools(repositories: LoadedRepository[], refs: RefBook)
       const state = args.state && args.state !== "all" ? ` is:${args.state}` : "";
       const own = repositoryName(repo);
       const q = `repo:${own} is:issue${state} ${words}`;
-      let data: {
-        total_count: number;
+      const data = await readApi<{
         items: {
           number: number;
           title: string;
@@ -468,21 +469,12 @@ export function repositoryTools(repositories: LoadedRepository[], refs: RefBook)
           labels?: ({ name?: string } | string)[];
           body?: string | null;
         }[];
-      };
-      try {
-        const access = await repositoryAccess(repo, { issues: "read" });
-        data = await githubJson(
-          {
-            path: `/search/issues?per_page=${MAX_ISSUES}&q=${encodeURIComponent(q)}`,
-            authorization: access.authorization,
-          },
-          notFoundMessage(repo, access),
-        );
-      } catch (error) {
-        if (error instanceof GithubError)
-          throw new ToolInputError(`The issue search failed: ${error.message}`);
-        throw error;
-      }
+      }>(
+        repo,
+        { issues: "read" },
+        `/search/issues?per_page=${MAX_ISSUES}&q=${encodeURIComponent(q)}`,
+        "The issue search failed",
+      );
       const items = data.items
         .filter((item) => inRepositoryApi(item.repository_url, own))
         .slice(0, MAX_ISSUES);
@@ -577,7 +569,7 @@ export function repositoryTools(repositories: LoadedRepository[], refs: RefBook)
           repo,
           { pull_requests: "read" },
           `/search/issues?per_page=${MAX_PULL_REQUESTS}&sort=updated&order=desc&q=${encodeURIComponent(q.trim())}`,
-          "search the pull requests",
+          "Could not search the pull requests",
         );
         pulls = data.items.filter((item) => inRepositoryApi(item.repository_url, own));
         full = (data.total_count ?? 0) > data.items.length;
@@ -587,7 +579,7 @@ export function repositoryTools(repositories: LoadedRepository[], refs: RefBook)
           repo,
           { pull_requests: "read" },
           `/repos/${own}/pulls?state=${listed}&sort=updated&direction=desc&per_page=50`,
-          "list the pull requests",
+          "Could not list the pull requests",
         );
         pulls = page;
         full = page.length === 50;
@@ -666,7 +658,12 @@ export function repositoryTools(repositories: LoadedRepository[], refs: RefBook)
           html_url?: string;
           body?: string | null;
         }[]
-      >(repo, { contents: "read" }, `/repos/${own}/releases?per_page=${MAX_RELEASES}`, "list the releases");
+      >(
+        repo,
+        { contents: "read" },
+        `/repos/${own}/releases?per_page=${MAX_RELEASES}`,
+        "Could not list the releases",
+      );
       const shown = releases.filter((release) => !release.draft && after(release.published_at, since));
       const scope = `releases${since ? ` since ${shownTime(since.toISOString())}` : ""}${where(own)}`;
       if (shown.length === 0) return `No ${scope}.`;
@@ -731,7 +728,7 @@ export function repositoryTools(repositories: LoadedRepository[], refs: RefBook)
           repo,
           { actions: "read" },
           `/repos/${own}/actions/workflows?per_page=100`,
-          "list the workflows",
+          "Could not list the workflows",
         );
         const file = (item: { path: string }) => item.path.split("/").at(-1)!.toLowerCase();
         const found =
@@ -761,7 +758,7 @@ export function repositoryTools(repositories: LoadedRepository[], refs: RefBook)
           updated_at?: string;
           html_url?: string;
         }[];
-      }>(repo, { actions: "read" }, path, "list the workflow runs");
+      }>(repo, { actions: "read" }, path, "Could not list the workflow runs");
       const runs = data.workflow_runs.slice(0, MAX_RUNS);
       const scope = `workflow runs${workflowName ? ` of "${workflowName}"` : ""}${since ? ` since ${shownTime(since.toISOString())}` : ""}${where(own)}`;
       if (runs.length === 0) return `No ${scope}.`;
@@ -840,7 +837,7 @@ export function repositoryTools(repositories: LoadedRepository[], refs: RefBook)
         repo,
         { deployments: "read" },
         `/repos/${own}/deployments?per_page=${MAX_DEPLOYMENTS}${environment}`,
-        "list the deployments",
+        "Could not list the deployments",
       );
       const shown = deployments.filter((deployment) => after(deployment.created_at, since));
       const scope = `deployments${args.environment ? ` to ${args.environment}` : ""}${since ? ` since ${shownTime(since.toISOString())}` : ""}${where(own)}`;
@@ -854,7 +851,7 @@ export function repositoryTools(repositories: LoadedRepository[], refs: RefBook)
             repo,
             { deployments: "read" },
             `/repos/${own}/deployments/${deployment.id}/statuses?per_page=1`,
-            "read a deployment's state",
+            "Could not read a deployment's state",
           ).then(
             (list) => list[0] ?? null,
             () => null,
