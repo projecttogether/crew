@@ -31,6 +31,14 @@ export function rejectUnverifiedEmail({
 }
 
 /**
+ * The provider's tokens are not stored: Crew uses them only during the
+ * sign-in, and whoever reads the database or a backup could use them too.
+ */
+const withoutProviderTokens = async <T extends object>(account: T) => ({
+  data: { ...account, accessToken: null, refreshToken: null, idToken: null },
+});
+
+/**
  * Sign-in only through the OpenID Connect provider. Nobody can sign up: a
  * person signs in when an admin added their email address (or it is in
  * ADMIN_EMAILS) and the account is active.
@@ -108,6 +116,10 @@ function createAuth() {
       }),
     ],
     databaseHooks: {
+      account: {
+        create: { before: withoutProviderTokens },
+        update: { before: withoutProviderTokens },
+      },
       session: {
         create: {
           // Deactivated people cannot start a session.
