@@ -64,6 +64,13 @@
       "when": 1798861644074,
       "tag": "0008_exchange_indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1798903150316,
+      "tag": "0009_remove_provider_tokens",
+      "breakpoints": true
     }
   ]
 }

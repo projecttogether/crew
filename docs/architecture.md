@@ -438,5 +438,6 @@ and issue drafts keep the same order ([watching threads](#watching-threads),
 Better Auth with one OpenID Connect provider; no passwords. Nobody can sign
 up: people sign in once an admin added their email address, and addresses in
 `ADMIN_EMAILS` are always active admins (first setup and recovery).
+The provider's tokens are used during the sign-in only and never stored.
 Admins manage everything; editors manage agents, tests and the
 conversation log, but not providers, keys, Slack, users or settings.

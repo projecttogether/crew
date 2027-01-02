@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { sql } from "drizzle-orm";
 import { getDb } from "../db/client";
-import { sessions, users } from "../db/schema";
+import { accounts, sessions, users } from "../db/schema";
 import { createApp } from "../http/app";
 import { logger, serializeError } from "../logger";
 import { createUser, resetDatabase } from "../test/helpers";
@@ -20,9 +20,11 @@ function stubProvider(email: string) {
         authorization_endpoint: `${ISSUER}/auth`,
         token_endpoint: `${ISSUER}/token`,
         userinfo_endpoint: `${ISSUER}/userinfo`,
+        end_session_endpoint: `${ISSUER}/logout`,
       });
     }
-    if (url === `${ISSUER}/token`) return json({ access_token: "access", token_type: "Bearer" });
+    if (url === `${ISSUER}/token`)
+      return json({ access_token: "access", refresh_token: "refresh", token_type: "Bearer" });
     if (url === `${ISSUER}/userinfo`)
       return json({ id: email, sub: email, email, email_verified: true, name: "A" });
     return new Response(null, { status: 404 });
@@ -66,6 +68,52 @@ describe("sign-in", () => {
     stubProvider("eddie@example.org");
     expect(await signIn({})).toBe("/");
     expect(await getDb().select().from(sessions)).toHaveLength(1);
+  });
+
+  it("stores none of the provider's tokens, and removes those of earlier sign-ins", async () => {
+    await createUser("editor", "eddie@example.org");
+    stubProvider("eddie@example.org");
+    const none = { accountId: "eddie@example.org", accessToken: null, refreshToken: null, idToken: null };
+    expect(await signIn({})).toBe("/");
+    expect(await getDb().select().from(accounts)).toMatchObject([none]);
+
+    await getDb().update(accounts).set({ accessToken: "old", refreshToken: "old", idToken: "old" });
+    expect(await signIn({})).toBe("/");
+    expect(await getDb().select().from(accounts)).toMatchObject([none]);
+    expect(await getDb().select().from(sessions)).toHaveLength(2);
+  });
+
+  it("keeps a session alive and ends it without the provider's tokens", async () => {
+    await createUser("editor", "eddie@example.org");
+    stubProvider("eddie@example.org");
+    const app = createApp();
+    const cookie = (await signInResponse({})).headers
+      .getSetCookie()
+      .map((value) => value.split(";")[0])
+      .join("; ");
+    const session = async () => {
+      const path = "/api/auth/get-session?disableCookieCache=true";
+      return (await app.request(path, { headers: { cookie } })).json();
+    };
+    expect(await session()).toMatchObject({ user: { email: "eddie@example.org" } });
+
+    // Two days old: due for its daily renewal to seven days.
+    const day = 24 * 60 * 60_000;
+    await getDb()
+      .update(sessions)
+      .set({ expiresAt: new Date(Date.now() + 5 * day) });
+    expect(await session()).toMatchObject({ user: { email: "eddie@example.org" } });
+    const [renewed] = await getDb().select().from(sessions);
+    expect(renewed!.expiresAt.getTime()).toBeGreaterThan(Date.now() + 6 * day);
+
+    const signOut = await app.request("/api/auth/sign-out", {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: ORIGIN, cookie },
+      body: "{}",
+    });
+    expect(signOut.status).toBe(200);
+    expect(await getDb().select().from(sessions)).toHaveLength(0);
+    expect(await session()).toBeNull();
   });
 
   it("refuses a person nobody added, also when the request asks to sign up", async () => {
