@@ -139,6 +139,23 @@ export async function repositoryAccess(
   }
 }
 
+/**
+ * The name `repository` (`owner/name`) has on GitHub now: GitHub leads a
+ * renamed repository's old name to it. Null when there is none to be found
+ * with the access to `repo`, such as another private repository.
+ */
+export async function currentName(repo: GithubRepository, repository: string): Promise<string | null> {
+  const access = await repositoryAccess(repo, { metadata: "read" });
+  const found = await githubJson<{ full_name?: unknown }>({
+    path: `/repos/${repository}`,
+    authorization: access.authorization,
+  }).catch((error: unknown) => {
+    if (error instanceof GithubError && error.code === "not_found") return null;
+    throw error;
+  });
+  return typeof found?.full_name === "string" ? found.full_name : null;
+}
+
 export function notFoundMessage(repo: GithubRepository, access: Access): string {
   const name = `${repo.owner}/${repo.name}`;
   return access.kind === "app"

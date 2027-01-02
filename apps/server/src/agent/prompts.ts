@@ -96,6 +96,23 @@ function escapeAttribute(value: string): string {
   return value.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
 }
 
+/** The end tags of the prompts' own blocks. */
+const BLOCK_ENDS =
+  /<\s*\/\s*(thread|latest_message|note|sources?|file|context_files|agent_instructions)\s*>/gi;
+
+/**
+ * Text from people, passages and files inside a block of a prompt: it cannot
+ * end its block, so nothing in it reads as another part of the prompt.
+ */
+function asData(text: string): string {
+  return text.replace(BLOCK_ENDS, "</ $1>");
+}
+
+/** A Slack message as data, in which no line looks like the start of someone else's message. */
+function messageText(text: string): string {
+  return asData(text).replace(/^([ \t]*)\[(agent|person(?: \d+)?)\]/gim, "$1($2)");
+}
+
 export function conversationBlock(
   thread: ThreadMessage[],
   question: string,
@@ -105,10 +122,10 @@ export function conversationBlock(
   const parts: string[] = [];
   if (thread.length > 0) {
     parts.push(
-      `<thread>\n${thread.map((message) => `[${message.role === "agent" ? "agent" : "person"}] ${message.text}`).join("\n")}\n</thread>`,
+      `<thread>\n${thread.map((message) => `[${message.role === "agent" ? "agent" : "person"}] ${messageText(message.text)}`).join("\n")}\n</thread>`,
     );
   }
-  parts.push(`<latest_message mentioned_agent="${mentioned}">\n${question}\n</latest_message>`);
+  parts.push(`<latest_message mentioned_agent="${mentioned}">\n${messageText(question)}\n</latest_message>`);
   if (note) parts.push(`<note>${note}</note>`);
   return parts.join("\n\n");
 }
@@ -125,7 +142,7 @@ export function sourcesBlock(sources: RetrievedSource[]): string {
     ]
       .filter(Boolean)
       .join(" ");
-    return `<source ${attributes}>\n${source.text.replace(/<\/source>/gi, "</ source>")}\n</source>`;
+    return `<source ${attributes}>\n${asData(source.text)}\n</source>`;
   });
   return `<sources>\n${items.join("\n")}\n</sources>`;
 }
@@ -272,9 +289,7 @@ export function contextFilesBlock(
       used += content.length;
       texts.push(content);
       const ref = addRef(snapshot, path, kept.length, lines.length, content);
-      items.push(
-        `<file path="${escapeAttribute(path)}" ref="${ref}">\n${content.replace(/<\/file>/gi, "</ file>")}\n</file>`,
-      );
+      items.push(`<file path="${escapeAttribute(path)}" ref="${ref}">\n${asData(content)}\n</file>`);
     }
     const attributes = `repository="${escapeAttribute(snapshot.repository)}" commit="${snapshot.commit.slice(0, 12)}"`;
     const body = items.length > 0 ? items.join("\n") : "No context files were found.";
@@ -288,7 +303,7 @@ export function contextFilesBlock(
       `The context files were cut at ${limit} characters: ${[cutAt ? `${cutAt} was cut` : null, leftOut.length ? `${leftOut.join(", ")} left out` : null].filter(Boolean).join("; ")}. Read the rest with read_file.`,
     );
   }
-  const note = notes.length > 0 ? `\n<note>${notes.join(" ")}</note>` : "";
+  const note = notes.length > 0 ? `\n<note>${asData(notes.join(" "))}</note>` : "";
   return { block: `${blocks.join("\n")}${note}`, texts };
 }
 
@@ -329,9 +344,7 @@ const WHEN_TO_SPEAK = `- product context the people lack, or a conflict with the
 
 /** A thread's messages for the model: who wrote each one, as "person 1", "person 2", …, oldest first. */
 export function discussionBlock(messages: { author: string; text: string }[]): string {
-  const lines = messages.map(
-    (message) => `[${message.author}] ${message.text.replace(/<\/thread>/gi, "</ thread>")}`,
-  );
+  const lines = messages.map((message) => `[${message.author}] ${messageText(message.text)}`);
   return `<thread>\n${lines.join("\n")}\n</thread>`;
 }
 

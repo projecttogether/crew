@@ -317,7 +317,7 @@ export const issueDrafts = pgTable(
     issueUrl: text("issue_url"),
     /** The Slack user who created or cancelled it. */
     actedBy: text("acted_by"),
-    /** Why creating it failed (GithubError code). */
+    /** Why creating it failed (a GithubError code, or `interrupted` or `agent_changed`). */
     errorCode: text("error_code"),
     textRemovedAt: timestamp("text_removed_at", { withTimezone: true }),
     ...timestamps,

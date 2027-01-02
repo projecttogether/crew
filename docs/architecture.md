@@ -162,7 +162,10 @@ write` and `metadata: read`.
   snapshot's commit
   (`https://github.com/{owner}/{repo}/blob/{sha}/{path}#L{a}-L{b}`) and the
   items' GitHub URLs. Links in the answer stay links only when their URL
-  appears in what the agent read, or in its instructions.
+  appears in what the agent read, or in its instructions. What a tool
+  repeats of the model's own input does not count as read (`echoed` in
+  `agent/repo-tools.ts`): otherwise injected text could have the agent
+  search for a URL with private text in it and then link it.
 
 ### Watching threads
 
@@ -238,7 +241,10 @@ threads** (on for a new Product Owner).
   turns interactivity on; no request URL). The bot acknowledges at once and
   handles `block_actions`; the draft must belong to the click's channel and
   message (a draft whose message ts was not stored yet takes the click's in
-  the same update). **Create** moves it `open → creating` with a conditional update,
+  the same update). Creating also needs the draft's agent to be enabled in
+  the channel with the draft's repository as its product repository (also
+  under a new name, when it was renamed on GitHub);
+  otherwise the draft becomes `failed` (code `agent_changed`). **Create** moves it `open → creating` with a conditional update,
   so a second click or a second bot process changes nothing; creates the
   issue (one request, never retried) with the label `enhancement`, `bug` or
   `documentation`; stores `created` with number and URL; and replaces the
@@ -391,6 +397,7 @@ and issue drafts keep the same order ([watching threads](#watching-threads),
   they are created or cancelled); ids, status and the issue's number stay a
   year.
 - **Logs and error reports** carry identifiers, never message texts or keys.
+  The sign-in library writes through the app's logger too (`auth/log.ts`).
 - **Model providers** receive the question, the thread and the passages
   found; for Product Owners also the repositories' files, issues, pull
   requests, releases, runs and deployments the agent
@@ -403,7 +410,8 @@ and issue drafts keep the same order ([watching threads](#watching-threads),
   removes Slack mentions and unread links; a person reads the draft before
   clicking **Create issue**.
 - **Prompt injection:** retrieved passages and Slack messages are marked as
-  data. They can still influence search queries and answers. A support
+  data, and cannot end their block of the prompt or pose as another
+  message (`asData`, `messageText` in `agent/prompts.ts`). They can still influence search queries and answers. A support
   agent's model cannot choose a search destination or run other tools.
   Limit each source to material its Slack audience may read.
 - **Prompt injection, Product Owners:** a repository's files, issues,

@@ -144,6 +144,8 @@ export function failureReason(code: string, repository: string): string {
       return `${escapeMrkdwn(repository)} was not found.`;
     case "rate_limited":
       return "GitHub limits requests right now. Try again in a few minutes.";
+    case "agent_changed":
+      return `The agent that drafted this no longer works for ${escapeMrkdwn(repository)} in this channel: an admin can check its settings in Crew.`;
     case "expired":
       return "This draft expired. Mention me again to draft a new one.";
     // GitHub may have created the issue anyway (no answer in time, a network
@@ -291,9 +293,10 @@ export function draftMessage(view: DraftView): { text: string; blocks: SlackBloc
     });
   }
   if (actions.length) blocks.push({ type: "actions", elements: actions });
+  // Slack reads markup in the notification text too, e.g. a broadcast to the channel.
   const text =
     view.status === "failed"
-      ? `Could not create the issue: ${title}`
-      : `Issue draft (${label.toLowerCase()}): ${title}`;
+      ? `Could not create the issue: ${escapeMrkdwn(title)}`
+      : `Issue draft (${label.toLowerCase()}): ${escapeMrkdwn(title)}`;
   return { text, blocks };
 }

@@ -7,6 +7,7 @@ import { getDb } from "../db/client";
 import { accounts, authRateLimits, sessions, users, verifications } from "../db/schema";
 import { CLIENT_IP_HEADER } from "../http/client-ip";
 import { logger } from "../logger";
+import { authLog } from "./log";
 
 /**
  * Sign-in links a person by email address, so the provider must vouch for
@@ -59,6 +60,10 @@ function createAuth() {
       useSecureCookies: appUrl.protocol === "https:",
       ipAddress: { ipAddressHeaders: [CLIENT_IP_HEADER] },
     },
+    // The library's own log and error handler print failed queries with their values.
+    logger: { level: "warn", log: authLog },
+    // Unexpected errors go on to the app's error handler (http/app.ts).
+    onAPIError: { throw: true },
     emailAndPassword: { enabled: false },
     // Runs when a provider account is linked and at every sign-in with it.
     user: { validateUserInfo: rejectUnverifiedEmail },

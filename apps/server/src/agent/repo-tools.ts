@@ -162,6 +162,13 @@ function safeJson(text: string): unknown {
   }
 }
 
+/**
+ * What the model asked for, as a result repeats it: with its URLs broken. An
+ * answer may link the URLs in the results, so a URL the model made up (or
+ * was told to, by injected text) must not come back as one it read.
+ */
+const echoed = (text: string) => text.replaceAll("://", ": //");
+
 const prefixSchema = z.string().max(300).nullish();
 
 /** The lines of a text, without the empty one after a final newline. */
@@ -312,13 +319,14 @@ export function repositoryTools(repositories: LoadedRepository[], refs: RefBook)
       const snapshot = snapshotOf(args.repository);
       const prefix = repositoryPath(args.path_prefix);
       const paths = inFolder(snapshot.paths, prefix);
-      if (paths.length === 0) return `No text files start with "${prefix}"${where(snapshot.repository)}.`;
+      if (paths.length === 0)
+        return `No text files start with "${echoed(prefix)}"${where(snapshot.repository)}.`;
       const shown = paths.slice(0, MAX_LISTED_FILES);
       const more =
         paths.length > shown.length
           ? `\n(${paths.length - shown.length} more; give a longer path_prefix to see them)`
           : "";
-      return `${paths.length} files${prefix ? ` under "${prefix}"` : ""}${where(snapshot.repository)}:\n${shown.join("\n")}${more}`;
+      return `${paths.length} files${prefix ? ` under "${echoed(prefix)}"` : ""}${where(snapshot.repository)}:\n${shown.join("\n")}${more}`;
     },
   };
 
@@ -364,7 +372,7 @@ export function repositoryTools(repositories: LoadedRepository[], refs: RefBook)
         if (more) break;
       }
       if (matches.length === 0)
-        return `No matches for "${query}"${prefix ? ` under "${prefix}"` : ""}${where(snapshot.repository)}.`;
+        return `No matches for "${echoed(query)}"${prefix ? ` under "${echoed(prefix)}"` : ""}${where(snapshot.repository)}.`;
       return `${matches.join("\n")}${more ? "\n(more matches; narrow the query or the path_prefix)" : ""}`;
     },
   };
@@ -478,7 +486,7 @@ export function repositoryTools(repositories: LoadedRepository[], refs: RefBook)
       const items = data.items
         .filter((item) => inRepositoryApi(item.repository_url, own))
         .slice(0, MAX_ISSUES);
-      if (items.length === 0) return `No issues match "${words}"${where(own)}.`;
+      if (items.length === 0) return `No issues match "${echoed(words)}"${where(own)}.`;
       return items
         .map((item) => {
           const labels = labelNames(item.labels);
@@ -593,7 +601,7 @@ export function repositoryTools(repositories: LoadedRepository[], refs: RefBook)
         return after(time, since);
       });
       const shown = matching.slice(0, MAX_PULL_REQUESTS);
-      const scope = `${state === "all" ? "" : `${state} `}pull requests${since ? ` since ${shownTime(since.toISOString())}` : ""}${words ? ` matching "${words}"` : ""}${where(own)}`;
+      const scope = `${state === "all" ? "" : `${state} `}pull requests${since ? ` since ${shownTime(since.toISOString())}` : ""}${words ? ` matching "${echoed(words)}"` : ""}${where(own)}`;
       if (shown.length === 0) return `No ${scope}.`;
       const entries = shown.map((pull) => {
         const merged = mergedAt(pull);
@@ -736,7 +744,7 @@ export function repositoryTools(repositories: LoadedRepository[], refs: RefBook)
           workflows.find((item) => item.name.toLowerCase().includes(wanted) || file(item).includes(wanted));
         if (!found) {
           const known = workflows.map((item) => `${item.name} (${item.path.split("/").at(-1)})`).join(", ");
-          return `No workflow matches "${args.workflow}"${where(own)}. ${known ? `Workflows: ${known}.` : "The repository has no workflows."}`;
+          return `No workflow matches "${echoed(args.workflow)}"${where(own)}. ${known ? `Workflows: ${known}.` : "The repository has no workflows."}`;
         }
         workflowName = found.name;
         path = `/repos/${own}/actions/workflows/${found.id}/runs?per_page=${MAX_RUNS}${created}`;
@@ -840,7 +848,7 @@ export function repositoryTools(repositories: LoadedRepository[], refs: RefBook)
         "Could not list the deployments",
       );
       const shown = deployments.filter((deployment) => after(deployment.created_at, since));
-      const scope = `deployments${args.environment ? ` to ${args.environment}` : ""}${since ? ` since ${shownTime(since.toISOString())}` : ""}${where(own)}`;
+      const scope = `deployments${args.environment ? ` to ${echoed(args.environment)}` : ""}${since ? ` since ${shownTime(since.toISOString())}` : ""}${where(own)}`;
       if (shown.length === 0) {
         return `No ${scope}.${deployments.length === 0 && !args.environment ? " The repository may deploy without GitHub deployments: see list_workflow_runs." : ""}`;
       }

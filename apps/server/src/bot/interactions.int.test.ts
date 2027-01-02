@@ -1,8 +1,8 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { eq, sql } from "drizzle-orm";
 import { DEFAULT_APP_SETTINGS } from "@crew/shared/api/settings";
 import { getDb } from "../db/client";
-import { agents, exchanges, issueDrafts } from "../db/schema";
+import { agentChannels, agents, exchanges, issueDrafts } from "../db/schema";
 import { resetDatabase } from "../test/helpers";
 import type { AgentRuntime, PipelineResult } from "../agent/pipeline";
 import { ISSUE_ACTIONS } from "../agent/issue-drafts";
@@ -141,8 +141,17 @@ const draftRow = async (id: string) =>
 
 beforeEach(async () => {
   await resetDatabase();
-  await getDb().insert(agents).values({ id: AGENT_ID, name: "App PO", role: "product_owner" });
+  await getDb().insert(agents).values({
+    id: AGENT_ID,
+    name: "App PO",
+    role: "product_owner",
+    enabled: true,
+    githubRepository: "example-org/app",
+  });
+  await getDb().insert(agentChannels).values({ channelId: CHANNEL, agentId: AGENT_ID });
 });
+
+afterEach(() => vi.unstubAllGlobals());
 
 describe("a draft from a mention", () => {
   it("stores the draft and the outcome before posting it with its buttons", async () => {
@@ -217,6 +226,87 @@ describe("a draft from a mention", () => {
 });
 
 describe("handleInteraction", () => {
+  const setAgent = (values: Partial<typeof agents.$inferInsert>) =>
+    getDb().update(agents).set(values).where(eq(agents.id, AGENT_ID));
+
+  it("creates the issue in a repository that was renamed on GitHub and in the agent's settings", async () => {
+    const names: Record<string, string> = { "example-org/app": "example-org/new-app" };
+    const fetchMock = vi.fn(async (url: string | URL | Request) => {
+      const name = String(url).replace("https://api.github.com/repos/", "");
+      return names[name] ? Response.json({ full_name: names[name] }) : new Response("{}", { status: 404 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const { createIssue, deps: d } = deps();
+    d.credentials = async () => null;
+    await setAgent({ githubRepository: "example-org/new-app" });
+
+    const draft = await insertDraft();
+    await handleInteraction(d, click(draft.id));
+    expect(createIssue).toHaveBeenCalledWith(null, "example-org/new-app", expect.anything());
+    expect(await draftRow(draft.id)).toMatchObject({
+      status: "created",
+      repository: "example-org/new-app",
+    });
+
+    // GitHub does not answer: the reason is GitHub's, and it can be tried again.
+    fetchMock.mockResolvedValueOnce(new Response("busy", { status: 503 }));
+    const unanswered = await insertDraft();
+    await handleInteraction(d, click(unanswered.id));
+    expect(createIssue).toHaveBeenCalledTimes(1);
+    expect(await draftRow(unanswered.id)).toMatchObject({ status: "failed", errorCode: "unavailable" });
+
+    // Another repository of that name by now.
+    names["example-org/app"] = "example-org/app";
+    const other = await insertDraft();
+    await handleInteraction(d, click(other.id));
+    expect(createIssue).toHaveBeenCalledTimes(1);
+    expect(await draftRow(other.id)).toMatchObject({ status: "failed", errorCode: "agent_changed" });
+  });
+
+  // The bot's configuration still has the agent as it was: the database decides.
+  it.each<[string, () => Promise<unknown>]>([
+    ["is disabled", () => setAgent({ enabled: false })],
+    ["has left the channel", () => getDb().delete(agentChannels)],
+    ["was deleted", () => getDb().delete(agents)],
+    [
+      "was replaced in the channel by another for the same repository",
+      async () => {
+        const [other] = await getDb()
+          .insert(agents)
+          .values({
+            name: "Other PO",
+            role: "product_owner",
+            enabled: true,
+            githubRepository: "example-org/app",
+          })
+          .returning();
+        await getDb().update(agentChannels).set({ agentId: other!.id });
+      },
+    ],
+    ["has another product repository", () => setAgent({ githubRepository: "example-org/another-app" })],
+  ])("creates nothing once the draft's agent %s", async (_case, change) => {
+    vi.stubGlobal("fetch", async () => Response.json({ full_name: "example-org/app" }));
+    const draft = await insertDraft();
+    const { slack, createIssue, deps: d } = deps();
+    d.credentials = async () => null;
+    await change();
+    await handleInteraction(d, click(draft.id));
+    expect(createIssue).not.toHaveBeenCalled();
+    expect(await draftRow(draft.id)).toMatchObject({ status: "failed", errorCode: "agent_changed" });
+    expect(JSON.stringify(slack.updated.at(-1)!.blocks)).toContain("no longer works for example-org/app");
+  });
+
+  it("creates the issue by Try again once the agent is set up again", async () => {
+    const draft = await insertDraft();
+    const { createIssue, deps: d } = deps();
+    await setAgent({ enabled: false });
+    await handleInteraction(d, click(draft.id));
+    await setAgent({ enabled: true });
+    await handleInteraction(d, click(draft.id, ISSUE_ACTIONS.retry));
+    expect(createIssue).toHaveBeenCalledTimes(1);
+    expect(await draftRow(draft.id)).toMatchObject({ status: "created" });
+  });
+
   it("creates the issue once, with the footer, even when clicked twice", async () => {
     const draft = await insertDraft();
     const { slack, createIssue, deps: d } = deps();

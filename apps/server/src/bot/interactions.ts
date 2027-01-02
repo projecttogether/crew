@@ -1,9 +1,11 @@
 import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import type { Db } from "../db/client";
-import { issueDrafts } from "../db/schema";
+import { agentChannels, agents, issueDrafts } from "../db/schema";
 import { getGithubCredentials } from "../core/settings";
 import { GithubError } from "../github/client";
 import type { GithubAppCredentials } from "../github/app-auth";
+import { sameRepository } from "@crew/shared/api/agents";
+import { currentName } from "../github/snapshot";
 import { createIssue as defaultCreateIssue, type IssueKind } from "../github/issues";
 import { draftMessage, ISSUE_ACTIONS, issueFooter, type DraftView } from "../agent/issue-drafts";
 import { permalink } from "../modules/slack";
@@ -72,13 +74,49 @@ async function showDraft(slack: SlackPort, draft: DraftRow, changes: Partial<Dra
 }
 
 /**
+ * The repository a click on the draft may create an issue in, or null: the
+ * draft's agent must still work in its channel, with the draft's repository
+ * as its product repository. An admin who disables an agent or gives it
+ * another channel or repository takes its old drafts' way there too. A
+ * repository renamed on GitHub, in the agent's settings too, is the same one.
+ * Read from the database: the bot's configuration may be an older one.
+ */
+async function allowedRepository(
+  db: Db,
+  draft: DraftRow,
+  credentials: GithubAppCredentials | null,
+): Promise<string | null> {
+  if (!draft.agentId) return null;
+  const [agent] = await db
+    .select({ repository: agents.githubRepository })
+    .from(agentChannels)
+    .innerJoin(agents, eq(agents.id, agentChannels.agentId))
+    .where(
+      and(
+        eq(agentChannels.channelId, draft.channelId),
+        eq(agents.id, draft.agentId),
+        eq(agents.enabled, true),
+        eq(agents.role, "product_owner"),
+      ),
+    );
+  const current = agent?.repository;
+  if (!current) return null;
+  if (sameRepository(current, draft.repository)) return draft.repository;
+  const [owner, name] = current.split("/");
+  if (!owner || !name) return null;
+  const found = await currentName({ owner, name, credentials }, draft.repository);
+  return found !== null && sameRepository(found, current) ? current : null;
+}
+
+/**
  * A click on a draft's button: Create (or Try again) creates the issue once,
  * Cancel cancels it. The draft must belong to the channel and message the
  * click came from; a draft whose message ts was not stored yet takes the
- * click's. Each step is a conditional update of the draft's status, so a
- * second click or a second bot process does nothing, and the outcome of an
- * attempt is stored only while the draft is still in that attempt. Writes to
- * GitHub only here, after a person's click.
+ * click's. Creating also needs the agent to still work there
+ * (`allowedRepository`). Each step is a conditional update of the draft's
+ * status, so a second click or a second bot process does nothing, and the
+ * outcome of an attempt is stored only while the draft is still in that
+ * attempt. Writes to GitHub only here, after a person's click.
  */
 export async function handleInteraction(deps: InteractionDeps, payload: BlockActions): Promise<void> {
   if (payload.type !== "block_actions") return;
@@ -139,9 +177,15 @@ export async function handleInteraction(deps: InteractionDeps, payload: BlockAct
 
   const current = deps.config();
   const threadLink = permalink(current.slack?.teamUrl ?? null, draft.channelId, draft.threadTs, null);
+  let refused = false;
   try {
     const credentials = await (deps.credentials ?? (() => getGithubCredentials(deps.db)))();
-    const issue = await (deps.createIssue ?? defaultCreateIssue)(credentials, draft.repository, {
+    const repository = await allowedRepository(deps.db, draft, credentials);
+    if (repository === null) {
+      refused = true;
+      throw new Error("The draft's agent no longer works there");
+    }
+    const issue = await (deps.createIssue ?? defaultCreateIssue)(credentials, repository, {
       kind: draft.kind as IssueKind,
       title: draft.title,
       body: `${draft.body}\n\n${issueFooter(threadLink)}`,
@@ -150,6 +194,7 @@ export async function handleInteraction(deps: InteractionDeps, payload: BlockAct
       .update(issueDrafts)
       .set({
         status: "created",
+        repository,
         issueNumber: issue.number,
         issueUrl: issue.url,
         ...doneTexts,
@@ -164,7 +209,7 @@ export async function handleInteraction(deps: InteractionDeps, payload: BlockAct
       logger.warn({ channelId: draft.channelId }, "created an issue for a draft that was given up meanwhile");
     }
   } catch (error) {
-    const code = error instanceof GithubError ? error.code : "unknown";
+    const code = refused ? "agent_changed" : error instanceof GithubError ? error.code : "unknown";
     logger.warn({ code, channelId: draft.channelId }, "could not create an issue");
     const [failed] = await deps.db
       .update(issueDrafts)

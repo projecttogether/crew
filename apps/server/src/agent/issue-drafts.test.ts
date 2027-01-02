@@ -146,6 +146,16 @@ describe("draftMessage", () => {
     ]);
   });
 
+  it("escapes the title in the notification text, where Slack reads markup too", () => {
+    // What is left of a broadcast nested in another one.
+    const title = cleanIssueText("<!chan<!here>nel> Fix the export", new Set());
+    for (const status of ["open", "failed"] as const) {
+      const { text, blocks } = draftMessage(draft({ title, status }));
+      expect(text).toContain("&lt;!channel&gt; Fix the export");
+      expect(JSON.stringify(blocks)).not.toContain("<!");
+    }
+  });
+
   it("shows no buttons without the GitHub App", () => {
     const message = draftMessage(draft({ canCreate: false }));
     expect(message.blocks.some((block) => block.type === "actions")).toBe(false);

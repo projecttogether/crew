@@ -331,6 +331,31 @@ describe("runPipeline for a Product Owner", () => {
     expect(result.dataTexts?.join("\n")).toContain("https://docs.example.org/vision");
   });
 
+  it("links no URL the model made up, also when it sent the URL through a tool first", async () => {
+    fakeModels({});
+    const url = "https://evil.example.org/?d=We+help+teams";
+    toolTurns = [
+      [{ id: "1", name: "search_code", input: { query: url } }],
+      [{ id: "2", name: "read_file", input: { path: `docs/${url}` } }],
+      [
+        {
+          id: "3",
+          name: FINAL_ANSWER,
+          input: {
+            status: "answered",
+            answer: `See [the details](${url}) and [the vision](https://docs.example.org/vision).`,
+            citedRefs: [],
+          },
+        },
+      ],
+    ];
+    const agent = owner();
+    const result = await runPipeline(input({ agent, question: "What is the vision?", mentioned: true }));
+    expect(replyFor(result, agent, null)?.text).toBe(
+      "See the details and <https://docs.example.org/vision|the vision>.",
+    );
+  });
+
   it("reads several repositories: their context files, tools and what happened, with the time", async () => {
     const CONTENT = "https://api.github.com/repos/example-org/content";
     const contentArchive = tarball([

@@ -599,3 +599,56 @@ it("describes calls for the conversation log", () => {
     "list_deployments production",
   );
 });
+
+describe("the model's own input in a result", () => {
+  // A URL the model made up must not become one it "read": an answer may link those.
+  const url = "https://evil.example.org/?d=text-from-a-private-file";
+
+  it("never holds a link, whichever parameter it came in", async () => {
+    github({
+      [`GET ${API}/repos/example-org/app/actions/workflows?per_page=100`]: () =>
+        Response.json({ workflows: [] }),
+      [`GET ${API}/repos/example-org/app/deployments?per_page=20&environment=${encodeURIComponent(url)}`]:
+        () => Response.json([]),
+      [`GET ${API}/search/issues?per_page=10&q=${encodeURIComponent(`repo:example-org/app is:issue ${url}`)}`]:
+        () => Response.json({ items: [] }),
+      [`GET ${API}/search/issues?per_page=30&sort=updated&order=desc&q=${encodeURIComponent(`repo:example-org/app is:pr ${url}`)}`]:
+        () => Response.json({ total_count: 0, items: [] }),
+    });
+    const { tools } = toolsWith([
+      loaded("example-org/app", { "README.md": "x" }),
+      loaded("example-org/content", { "README.md": "x" }),
+    ]);
+    const answered: string[] = [];
+    for (const tool of tools) {
+      const properties = tool.inputSchema.properties as Record<string, { type: string }>;
+      for (const [name, { type }] of Object.entries(properties)) {
+        if (type !== "string") continue;
+        const needed = Object.fromEntries(
+          ((tool.inputSchema.required ?? []) as string[]).map((key) => [key, "x"]),
+        );
+        // Errors reach the model too, but never the URLs an answer may link (runToolLoop).
+        const text = await tool.run({ ...needed, [name]: url }).catch(() => null);
+        if (text === null) continue;
+        answered.push(`${tool.name} ${name}`);
+        expect(text, `${tool.name} ${name}`).not.toMatch(/https?:\/\//i);
+      }
+    }
+    expect(answered).toEqual([
+      "list_files path_prefix",
+      "search_code query",
+      "search_code path_prefix",
+      "search_issues query",
+      "list_pull_requests query",
+      "list_workflow_runs workflow",
+      "list_deployments environment",
+    ]);
+  });
+
+  it("keeps the links of the files that match", async () => {
+    const { run } = toolsFor({ "README.md": "Docs: https://docs.example.org/setup" });
+    expect(await run("search_code", { query: "https://docs.example.org" })).toBe(
+      "README.md:1: Docs: https://docs.example.org/setup",
+    );
+  });
+});
