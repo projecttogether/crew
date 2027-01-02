@@ -1,7 +1,9 @@
 import { eq } from "drizzle-orm";
 import {
+  agentTestInputSchema,
   testCaseSchema,
   testScheduleSchema,
+  type AgentTestInput,
   type TestCase,
   type TestExpectation,
 } from "@crew/shared/api/agents";
@@ -10,7 +12,17 @@ import { operator } from "../auth/principal";
 import { getDb } from "../db/client";
 import { agentTests } from "../db/schema";
 import { entityId } from "../http/json";
-import { inParallel, loadAgent, runCase, testColumns, testRuntime, type CaseRun } from "../modules/agents";
+import {
+  addTest,
+  caseOf,
+  editTest,
+  inParallel,
+  loadAgent,
+  runCase,
+  testColumns,
+  testRuntime,
+  type CaseRun,
+} from "../modules/agents";
 import { listTestRuns, setTestSchedule, startTestRun } from "../modules/test-runs";
 import { UsageError, type CliIo } from "./io";
 import { parse } from "./settings";
@@ -321,18 +333,6 @@ async function run(args: string[], io: CliIo): Promise<number> {
   return 0;
 }
 
-/** A test from stdin as a saved test's columns. */
-const columnsOf = (test: TestCase) =>
-  testColumns({
-    question: test.question,
-    expectation: test.expectation,
-    expectedUrl: test.expectedUrl ?? null,
-    mustSay: test.mustSay ?? [],
-    evidence: test.evidence ?? null,
-    headline: test.headline ?? null,
-    mentioned: test.mentioned,
-  });
-
 /**
  * `cli tests import`: saves the tests on stdin as the agent's saved tests.
  * A test it has (same question and headline) is skipped, or, when only its
@@ -345,20 +345,10 @@ async function importTests(args: string[], io: CliIo): Promise<number> {
   const db = getDb();
   await loadAgent(db, agentId);
   const key = (question: string, headline: string | null | undefined) => `${headline ?? ""}\n${question}`;
-  const saved = await db
-    .select({
-      id: agentTests.id,
-      question: agentTests.question,
-      headline: agentTests.headline,
-      expectation: agentTests.expectation,
-      mustSay: agentTests.mustSay,
-      evidence: agentTests.evidence,
-    })
-    .from(agentTests)
-    .where(eq(agentTests.agentId, agentId));
+  const saved = await db.select().from(agentTests).where(eq(agentTests.agentId, agentId));
   const known = new Map(saved.map((test) => [key(test.question, test.headline), test]));
   const fresh: TestCase[] = [];
-  const changed: { id: string; mustSay: string[]; evidence: string | null }[] = [];
+  const changed: { id: string; input: AgentTestInput }[] = [];
   const seen = new Set<string>();
   for (const { test } of cases) {
     const id = key(test.question, test.headline);
@@ -371,9 +361,8 @@ async function importTests(args: string[], io: CliIo): Promise<number> {
     }
     // Phrases and evidence only for "answer", as the saved test keeps them;
     // a line without them keeps the saved ones.
-    const columns = columnsOf({
-      ...test,
-      expectation: existing.expectation as TestCase["expectation"],
+    const columns = testColumns({
+      ...caseOf(existing),
       mustSay: test.mustSay ?? existing.mustSay,
       evidence: test.evidence === undefined ? existing.evidence : test.evidence,
     });
@@ -381,29 +370,14 @@ async function importTests(args: string[], io: CliIo): Promise<number> {
       JSON.stringify([columns.mustSay, columns.evidence]) !==
       JSON.stringify([existing.mustSay, existing.evidence])
     ) {
-      changed.push({ id: existing.id, mustSay: columns.mustSay, evidence: columns.evidence });
+      changed.push({ id: existing.id, input: columns });
     }
   }
   // One at a time, so the saved order (by creation time) follows the lines.
   for (const test of fresh) {
-    await db.insert(agentTests).values({ agentId, ...columnsOf(test) });
+    await addTest(db, agentId, agentTestInputSchema.parse({ expectedUrl: null, ...test }));
   }
-  // New phrases can change the verdict: the last result goes, as when the test is edited.
-  for (const test of changed) {
-    await db
-      .update(agentTests)
-      .set({
-        mustSay: test.mustSay,
-        evidence: test.evidence,
-        lastRunAt: null,
-        lastPassed: null,
-        lastOutcome: null,
-        lastAnswer: null,
-        lastFailure: null,
-        updatedAt: new Date(),
-      })
-      .where(eq(agentTests.id, test.id));
-  }
+  for (const test of changed) await editTest(db, agentId, test.id, test.input);
   const updated = changed.length > 0 ? ` Updated the phrases or evidence of ${changed.length} of them.` : "";
   io.out(`Saved ${fresh.length} tests; ${cases.length - fresh.length} were saved already.${updated}\n`);
   return 0;
