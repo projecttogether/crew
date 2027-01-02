@@ -54,9 +54,9 @@ import { useLocale, useT } from "@/i18n";
 import { common } from "@/i18n/common";
 import { errorMessage } from "@/lib/api";
 import { useFormatter } from "@/lib/format";
+import { agentKeys } from "@/lib/query-keys";
 import { applyServerErrors, firstMessage, useSchemaResolver } from "@/lib/validation";
 import {
-  agentKeys,
   useAgentTests,
   useDeleteAgentTest,
   useRunAgentTest,

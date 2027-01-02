@@ -14,19 +14,7 @@ import type {
 } from "@crew/shared/api/agents";
 import type { RepositoryStatusList } from "@crew/shared/api/github";
 import { api } from "@/lib/api";
-import { slackKeys } from "@/modules/slack/api";
-import { providerKeys } from "@/modules/providers/api";
-import { knowledgeKeys } from "@/modules/knowledge/api";
-
-export const agentKeys = {
-  all: ["agents"] as const,
-  list: ["agents", "list"] as const,
-  detail: (id: string) => ["agents", "detail", id] as const,
-  tests: (id: string) => ["agents", "tests", id] as const,
-  runs: (id: string) => ["agents", "test-runs", id] as const,
-  run: (id: string, runId: string) => ["agents", "test-runs", id, runId] as const,
-  repositories: (id: string) => ["agents", "repositories", id] as const,
-};
+import { agentKeys, useRefreshAfter } from "@/lib/query-keys";
 
 export function useAgents() {
   return useQuery({
@@ -55,44 +43,29 @@ export function useAgentRepositories(id: string, enabled: boolean) {
   });
 }
 
-/** Agents change channel assignments, provider and knowledge source usage counts, and the setup status. */
-function useInvalidateAgents() {
-  const client = useQueryClient();
-  return () =>
-    Promise.all([
-      client.invalidateQueries({ queryKey: agentKeys.all }),
-      client.invalidateQueries({ queryKey: slackKeys.channels }),
-      client.invalidateQueries({ queryKey: providerKeys.list }),
-      client.invalidateQueries({ queryKey: knowledgeKeys.list }),
-      client.invalidateQueries({ queryKey: ["status"] }),
-    ]);
-}
-
 export function useCreateAgent() {
-  const invalidate = useInvalidateAgents();
   return useMutation({
     mutationFn: (input: AgentInput) => api.post<Agent>("/agents", input),
-    onSuccess: invalidate,
+    onSuccess: useRefreshAfter("agents"),
   });
 }
 
 export function useUpdateAgent() {
   const client = useQueryClient();
-  const invalidate = useInvalidateAgents();
+  const refresh = useRefreshAfter("agents");
   return useMutation({
     mutationFn: ({ id, ...input }: AgentUpdate & { id: string }) => api.put<Agent>(`/agents/${id}`, input),
     onSuccess: (agent) => {
       client.setQueryData(agentKeys.detail(agent.id), agent);
-      return invalidate();
+      return refresh();
     },
   });
 }
 
 export function useDeleteAgent() {
-  const invalidate = useInvalidateAgents();
   return useMutation({
     mutationFn: (id: string) => api.delete(`/agents/${id}`),
-    onSuccess: invalidate,
+    onSuccess: useRefreshAfter("agents"),
   });
 }
 

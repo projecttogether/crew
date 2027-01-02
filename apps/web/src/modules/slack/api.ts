@@ -7,13 +7,7 @@ import type {
   SlackSettingsUpdate,
 } from "@crew/shared/api/slack";
 import { api, ApiError } from "@/lib/api";
-
-export const slackKeys = {
-  all: ["slack"] as const,
-  settings: ["slack", "settings"] as const,
-  channels: ["slack", "channels"] as const,
-  manifest: (name: string) => ["slack", "manifest", name] as const,
-};
+import { slackKeys, useRefreshAfter } from "@/lib/query-keys";
 
 /** Admins only. */
 export function useSlackSettings(enabled = true) {
@@ -59,26 +53,19 @@ export function useSlackManifest(name: string) {
 
 export function useUpdateSlack() {
   const client = useQueryClient();
+  const refresh = useRefreshAfter("slack");
   return useMutation({
     mutationFn: (input: SlackSettingsUpdate) => api.patch<SlackSettings>("/slack", input),
     onSuccess: (settings) => {
       client.setQueryData(slackKeys.settings, settings);
-      return Promise.all([
-        client.invalidateQueries({ queryKey: slackKeys.all }),
-        client.invalidateQueries({ queryKey: ["status"] }),
-      ]);
+      return refresh();
     },
   });
 }
 
 export function useCheckSlack() {
-  const client = useQueryClient();
   return useMutation({
     mutationFn: () => api.post<SlackCheckResult>("/slack/check"),
-    onSuccess: () =>
-      Promise.all([
-        client.invalidateQueries({ queryKey: slackKeys.all }),
-        client.invalidateQueries({ queryKey: ["status"] }),
-      ]),
+    onSuccess: useRefreshAfter("slack"),
   });
 }

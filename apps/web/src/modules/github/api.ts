@@ -1,11 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { GithubCheckResult, GithubSettings, GithubSettingsUpdate } from "@crew/shared/api/github";
 import { api } from "@/lib/api";
-
-export const githubKeys = {
-  all: ["github"] as const,
-  settings: ["github", "settings"] as const,
-};
+import { githubKeys, useRefreshAfter } from "@/lib/query-keys";
 
 /** Admins only. */
 export function useGithubSettings() {
@@ -14,12 +10,12 @@ export function useGithubSettings() {
 
 export function useUpdateGithub() {
   const client = useQueryClient();
+  const refresh = useRefreshAfter("github");
   return useMutation({
     mutationFn: (input: GithubSettingsUpdate) => api.patch<GithubSettings>("/github", input),
     onSuccess: (settings) => {
       client.setQueryData(githubKeys.settings, settings);
-      // Product Owners read their repositories with the new App.
-      return client.invalidateQueries({ queryKey: ["agents", "repository"] });
+      return refresh();
     },
   });
 }
