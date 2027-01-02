@@ -1,5 +1,6 @@
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
+import type Anthropic from "@anthropic-ai/sdk";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { generateJson, llmClient, LlmError, extractJson } from "./index";
@@ -473,8 +474,99 @@ describe("tool calling", () => {
         },
       ],
     });
+    // A forced tool ends the loop: nothing is written to the prompt cache.
+    expect(JSON.stringify(requests[0]!.body)).not.toContain("cache_control");
     await client.chatTools(toolRequest);
     expect(requests[1]!.body.tool_choice).toEqual({ type: "any" });
+  });
+
+  it("Anthropic: counts the tokens written to and read from the prompt cache", async () => {
+    handler = () => ({
+      status: 200,
+      body: {
+        id: "msg_4",
+        type: "message",
+        role: "assistant",
+        model: "test-model",
+        content: [{ type: "tool_use", id: "toolu_4", name: "final_answer", input: {} }],
+        stop_reason: "tool_use",
+        stop_sequence: null,
+        usage: {
+          input_tokens: 3,
+          cache_creation_input_tokens: 200,
+          cache_read_input_tokens: 4000,
+          output_tokens: 8,
+        },
+      },
+    });
+    const client = llmClient({ kind: "anthropic", name: "Anthropic", baseUrl, apiKey: "k" });
+    const response = await client.chatTools(toolRequest);
+    expect(response.inputTokens).toBe(4203);
+  });
+
+  // As in Anthropic's documentation ("Prompt caching", read on 2027-01-02): explicit
+  // breakpoints, `{ type: "ephemeral" }` on the last block of a growing conversation; a later request
+  // reads what an earlier one wrote only when tools, system, tool choice and every block before match.
+  it("Anthropic: sends the documented cache breakpoint, and the next turn repeats the cached part exactly", async () => {
+    handler = () => ({
+      status: 200,
+      body: {
+        id: "msg_5",
+        type: "message",
+        role: "assistant",
+        model: "test-model",
+        content: [{ type: "tool_use", id: "toolu_5", name: "final_answer", input: {} }],
+        stop_reason: "tool_use",
+        stop_sequence: null,
+        usage: { input_tokens: 3, output_tokens: 8 },
+      },
+    });
+    const client = llmClient({ kind: "anthropic", name: "Anthropic", baseUrl, apiKey: "k" });
+    await client.chatTools({ ...toolRequest, messages: history.slice(0, 1) });
+    await client.chatTools(toolRequest);
+
+    const common = {
+      model: "test-model",
+      max_tokens: 16000,
+      system: "Be brief.",
+      tools: tools.map((tool) => ({
+        name: tool.name,
+        description: tool.description,
+        input_schema: tool.inputSchema as Anthropic.Tool.InputSchema,
+      })),
+      tool_choice: { type: "any" },
+    } satisfies Partial<Anthropic.MessageCreateParams>;
+    const first: Anthropic.MessageCreateParams = {
+      ...common,
+      messages: [
+        {
+          role: "user",
+          content: [{ type: "text", text: "What is it?", cache_control: { type: "ephemeral" } }],
+        },
+      ],
+    };
+    const second: Anthropic.MessageCreateParams = {
+      ...common,
+      messages: [
+        { role: "user", content: [{ type: "text", text: "What is it?" }] },
+        {
+          role: "assistant",
+          content: [{ type: "tool_use", id: "call_1", name: "read_file", input: { path: "README.md" } }],
+        },
+        {
+          role: "user",
+          content: [
+            {
+              type: "tool_result",
+              tool_use_id: "call_1",
+              content: "<tool_result>…</tool_result>",
+              cache_control: { type: "ephemeral" },
+            },
+          ],
+        },
+      ],
+    };
+    expect(requests.map((sent) => sent.body)).toEqual([first, second]);
   });
 
   /** An Anthropic model that rejects a forced tool choice and calls final_answer under auto. */

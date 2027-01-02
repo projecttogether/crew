@@ -1,15 +1,15 @@
 import { useState } from "react";
 import { createRoute, redirect } from "@tanstack/react-router";
-import { z } from "zod";
 import { LogIn } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { SignInPage as SignInLayout } from "@/components/ui/sign-in-page";
 import { Spinner } from "@/components/ui/spinner";
-import { authClient } from "@/lib/auth-client";
 import { AppIcon, MadeBy } from "@/components/brand";
 import { DEFAULT_APP_NAME, useAuthConfig } from "@/lib/auth-config";
 import { apiUrl } from "@/lib/api";
+import { loadAuthClient } from "@/lib/load-auth-client";
+import { textParam, type SearchParams } from "@/lib/search-params";
 import { defineMessages, useT } from "@/i18n";
 import { rootRoute } from "./root";
 
@@ -30,9 +30,9 @@ const messages = defineMessages({
   },
 });
 
-const searchSchema = z.object({
-  redirect: z.string().optional().catch(undefined),
-  error: z.string().optional().catch(undefined),
+const signInSearch = (search: SearchParams): { redirect?: string; error?: string } => ({
+  redirect: textParam(search.redirect),
+  error: textParam(search.error),
 });
 
 /** Only paths of this app, never another origin. */
@@ -62,6 +62,7 @@ function SignInPage() {
   const signIn = async () => {
     setPending(true);
     setFailed(false);
+    const authClient = await loadAuthClient();
     // Better Auth 1.7 serves generic OAuth providers through the social sign-in.
     const result = await authClient.signIn.social({
       provider: "oidc",
@@ -103,7 +104,7 @@ function SignInPage() {
 export const signInRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/sign-in",
-  validateSearch: searchSchema,
+  validateSearch: signInSearch,
   beforeLoad: async ({ search }) => {
     // Signed in already: go on to the app. A plain request, so a 401 doesn't trigger the sign-out handling.
     const response = await fetch(apiUrl("/me"), {

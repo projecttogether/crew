@@ -57,6 +57,13 @@
       "when": 1796891225782,
       "tag": "0007_product_owner_repositories",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798861644074,
+      "tag": "0008_exchange_indexes",
+      "breakpoints": true
     }
   ]
 }

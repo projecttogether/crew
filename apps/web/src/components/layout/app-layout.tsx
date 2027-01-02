@@ -6,15 +6,13 @@ import { AppIcon, SidebarOrganization } from "@/components/brand";
 import { HideDataButton } from "@/components/hide-data-button";
 import { useMe } from "@/hooks/use-me";
 import { useTheme } from "@/lib/theme";
-import { authClient } from "@/lib/auth-client";
+import { signOut as endSession } from "@/lib/sign-out";
 import { DEFAULT_APP_NAME, useAuthConfig } from "@/lib/auth-config";
 import { queryClient } from "@/lib/query";
 import { defineMessages, useT } from "@/i18n";
 import { breadcrumbsFor, NAVIGATION, navMessages, PREFERENCES_PATH, recordOf } from "@/app/navigation";
 import { agentQuery } from "@/modules/agents/api";
-import { messages as agentMessages } from "@/modules/agents/messages";
 import { knowledgeSourcesQuery } from "@/modules/knowledge/api";
-import { messages as knowledgeMessages } from "@/modules/knowledge/messages";
 import { messages as preferencesMessages } from "@/modules/preferences/messages";
 
 const messages = defineMessages({
@@ -49,8 +47,6 @@ export function AppLayout() {
   const me = useMe();
   const m = useT(messages);
   const t = useT(navMessages);
-  const tAgents = useT(agentMessages);
-  const tKnowledge = useT(knowledgeMessages);
   const tPreferences = useT(preferencesMessages);
   const router = useRouter();
   const pathname = useRouterState({ select: (state) => state.location.pathname });
@@ -69,15 +65,15 @@ export function AppLayout() {
   const breadcrumbs = breadcrumbsFor(pathname, {
     items: nav.flatMap((group) => group.items),
     labels: {
-      newAgent: tAgents("newTitle"),
-      newSource: tKnowledge("newTitle"),
+      newAgent: t("newAgent"),
+      newSource: t("newKnowledgeSource"),
       preferences: tPreferences("title"),
     },
     record,
   });
 
   const signOut = async () => {
-    await authClient.signOut();
+    await endSession();
     queryClient.clear();
     window.location.assign("/sign-in");
   };

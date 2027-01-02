@@ -245,6 +245,15 @@ export const exchanges = pgTable(
     index("idx_exchanges_agent").on(table.agentId, table.createdAt),
     index("idx_exchanges_thread").on(table.channelId, table.threadTs),
     index("idx_exchanges_answer").on(table.channelId, table.answerTs),
+    index("idx_exchanges_outcome").on(table.outcome, table.createdAt),
+    // Most exchanges have no feedback, and the list only filters for those that do.
+    index("idx_exchanges_feedback")
+      .on(table.feedback, table.createdAt)
+      .where(sql`${table.feedback} <> 0`),
+    // The hourly cleanup: only the exchanges that still have their texts.
+    index("idx_exchanges_texts")
+      .on(table.createdAt)
+      .where(sql`${table.textRemovedAt} is null`),
   ],
 );
 

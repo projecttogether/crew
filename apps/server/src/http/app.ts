@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { secureHeaders } from "hono/secure-headers";
 import { bodyLimit } from "hono/body-limit";
+import { compress } from "hono/compress";
 import { ZodError } from "zod";
 import type { AppEnv } from "./env";
 import { AppError, zodFieldErrors } from "./errors";
@@ -94,6 +95,7 @@ export function createApp() {
   const api = new Hono<AppEnv>();
   // Test console images: three of about 5 MB each, base64-encoded.
   const limitApiBody = bodyLimit({ maxSize: 24 * 1024 * 1024 });
+  api.use("*", compress());
   api.use("*", sameOrigin, authenticate, (c, next) => (c.get("principal") ? limitApiBody(c, next) : next()));
   for (const module of API_MODULES) api.route("/", module);
   app.route("/api/v1", api);

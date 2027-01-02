@@ -1,28 +1,29 @@
-import { createRoute, type AnyRoute } from "@tanstack/react-router";
-import { z } from "zod";
-import { OUTCOMES } from "@crew/shared/api/agents";
+import { createRoute, lazyRouteComponent, type AnyRoute } from "@tanstack/react-router";
+import { OUTCOMES } from "@crew/shared/outcomes";
+import { oneOfParam, pageParam, uuidParam, type SearchParams } from "@/lib/search-params";
 import { appRoute } from "@/routes/app";
-import { ConversationsPage } from "./conversations-page";
 
-const conversationsRoute = createRoute({
+type ConversationSearch = {
+  agentId?: string;
+  outcome?: (typeof OUTCOMES)[number];
+  feedback?: "helpful" | "not_helpful";
+  page?: number;
+  exchange?: string;
+};
+
+const conversationSearch = (search: SearchParams): ConversationSearch => ({
+  agentId: uuidParam(search.agentId),
+  outcome: oneOfParam(OUTCOMES, search.outcome),
+  feedback: oneOfParam(["helpful", "not_helpful"], search.feedback),
+  page: pageParam(search.page),
+  exchange: uuidParam(search.exchange),
+});
+
+export const conversationsRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/conversations",
-  validateSearch: z.object({
-    agentId: z.uuid().optional().catch(undefined),
-    outcome: z.enum(OUTCOMES).optional().catch(undefined),
-    feedback: z.enum(["helpful", "not_helpful"]).optional().catch(undefined),
-    page: z.coerce.number().int().min(1).max(100_000).optional().catch(undefined),
-    exchange: z.uuid().optional().catch(undefined),
-  }),
-  component: function ConversationsRoute() {
-    const navigate = conversationsRoute.useNavigate();
-    return (
-      <ConversationsPage
-        search={conversationsRoute.useSearch()}
-        onSearch={(search) => void navigate({ search })}
-      />
-    );
-  },
+  validateSearch: conversationSearch,
+  component: lazyRouteComponent(() => import("./conversations-route"), "ConversationsRoute"),
 });
 
 export const routes: AnyRoute[] = [conversationsRoute];

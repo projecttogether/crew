@@ -14,6 +14,8 @@ export const navMessages = defineMessages({
     users: "Users",
     settings: "Settings",
     audit: "Audit log",
+    newAgent: "New agent",
+    newKnowledgeSource: "New knowledge source",
   },
   de: {
     workspace: "Support",
@@ -28,6 +30,8 @@ export const navMessages = defineMessages({
     users: "Benutzer",
     settings: "Einstellungen",
     audit: "Protokoll",
+    newAgent: "Neuer Agent",
+    newKnowledgeSource: "Neue Wissensquelle",
   },
 });
 

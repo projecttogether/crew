@@ -1,50 +1,29 @@
-import { createRoute, type AnyRoute } from "@tanstack/react-router";
-import { z } from "zod";
+import { createRoute, lazyRouteComponent, type AnyRoute } from "@tanstack/react-router";
+import { oneOfParam, type SearchParams } from "@/lib/search-params";
 import { appRoute } from "@/routes/app";
-import { AgentsPage } from "./agents-page";
-import { AgentEditor, AgentPage, type AgentTab } from "./agent-page";
 
-const tabSearch = z.object({ tab: z.enum(["settings", "test"]).optional().catch(undefined) });
+const tabSearch = (search: SearchParams): { tab?: "settings" | "test" } => ({
+  tab: oneOfParam(["settings", "test"], search.tab),
+});
 
 const agentsRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/agents",
-  component: AgentsPage,
+  component: lazyRouteComponent(() => import("./agents-page"), "AgentsPage"),
 });
 
-const newAgentRoute = createRoute({
+export const newAgentRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/agents/new",
   validateSearch: tabSearch,
-  component: function NewAgentRoute() {
-    const { tab } = newAgentRoute.useSearch();
-    const navigate = newAgentRoute.useNavigate();
-    return (
-      <AgentEditor
-        agent={null}
-        tab={tab ?? "settings"}
-        onTab={(next: AgentTab) => void navigate({ search: { tab: next }, replace: true })}
-      />
-    );
-  },
+  component: lazyRouteComponent(() => import("./agent-routes"), "NewAgentRoute"),
 });
 
-const agentRoute = createRoute({
+export const agentRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/agents/$agentId",
   validateSearch: tabSearch,
-  component: function AgentRoute() {
-    const { agentId } = agentRoute.useParams();
-    const { tab } = agentRoute.useSearch();
-    const navigate = agentRoute.useNavigate();
-    return (
-      <AgentPage
-        agentId={agentId}
-        tab={tab ?? "settings"}
-        onTab={(next) => void navigate({ search: { tab: next }, replace: true })}
-      />
-    );
-  },
+  component: lazyRouteComponent(() => import("./agent-routes"), "AgentRoute"),
 });
 
 export const routes: AnyRoute[] = [agentsRoute, newAgentRoute, agentRoute];
