@@ -571,6 +571,54 @@ describe("runPipeline for a Product Owner", () => {
     );
   });
 
+  it("gives the model the knowledge passages for the message, and may cite them beside files", async () => {
+    const calls = fakeModels({});
+    toolTurns = [
+      [{ id: "1", name: "read_file", input: { path: "src/chart.ts" } }],
+      [
+        {
+          id: "2",
+          name: FINAL_ANSWER,
+          input: { status: "answered", answer: "See the handbook.", citedRefs: [" S1 ", "F2", "S1", "S9"] },
+        },
+      ],
+    ];
+    const repository = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (request, init) =>
+      String(request).includes("github.com") || String(request).includes("codeload")
+        ? repository(request, init)
+        : Response.json({
+            results: [
+              { title: "Handbook", url: "https://kb.example.org/charts", text: "Charts show planets." },
+            ],
+          }),
+    );
+    const sources = agent().sources;
+    const result = await runPipeline(
+      input({ agent: { ...owner(), sources }, question: "What do charts show?", mentioned: true }),
+    );
+    expect(result).toMatchObject({
+      outcome: "answered",
+      citedRefs: ["S1", "F2"],
+      searchQueries: ["What do charts show?", "read_file src/chart.ts"],
+      sourcesFound: 3,
+    });
+    expect(result.sources.map((source) => source.ref)).toEqual(["S1", "F1", "F2"]);
+    expect(JSON.stringify(calls[0]!.request.messages[0])).toContain("Charts show planets.");
+  });
+
+  it("reports an error when the model fails after it used a tool", async () => {
+    fakeModels({});
+    toolTurns = [[{ id: "1", name: "read_file", input: { path: "src/chart.ts" } }]];
+    expect(await runPipeline(input({ agent: owner(), mentioned: true }))).toMatchObject({
+      outcome: "error",
+      error: "no tool turn configured",
+      sources: [],
+      sourcesFound: null,
+      usage: { inputTokens: 50, outputTokens: 5 },
+    });
+  });
+
   it("reports no answer when the model finds none", async () => {
     fakeModels({});
     toolTurns = [

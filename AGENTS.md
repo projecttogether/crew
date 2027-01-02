@@ -45,8 +45,9 @@ apps/server/src/
   llm/             LlmClient, Anthropic and OpenAI-compatible adapters, generateJson, tool calling (chatTools)
   knowledge/       search API connector (templates, auth, response mapping)
   github/          GitHub App auth, API client, repository snapshots (tarball, tar reader)
-  agent/           pipeline: role dispatch; support (triage → search → answer); product-owner (tool loop with
-                   repo-tools); model-caller, reply, prompts, Slack formatting, runtime loading
+  agent/           pipeline: role dispatch; support (triage → search → answer); product-owner and thread-check
+                   (repository-reader: tool loop with repo-tools); run (every run's result, errors, cited refs);
+                   model-caller, reply, prompts, Slack formatting, runtime loading
   bot/             Socket Mode process (stop, resuming after a restart), message handler, Slack port,
                    config store, maintenance, scheduled test runs, thread watching, button clicks
   slack/           Web API helpers, app manifest
