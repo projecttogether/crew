@@ -241,7 +241,10 @@ threads** (on for a new Product Owner).
   turns interactivity on; no request URL). The bot acknowledges at once and
   handles `block_actions`; the draft must belong to the click's channel and
   message (a draft whose message ts was not stored yet takes the click's in
-  the same update). **Create** moves it `open → creating` with a conditional update,
+  the same update). Creating also needs the draft's agent to be enabled in
+  the channel with the draft's repository as its product repository (also
+  under a new name, when it was renamed on GitHub);
+  otherwise the draft becomes `failed` (code `agent_changed`). **Create** moves it `open → creating` with a conditional update,
   so a second click or a second bot process changes nothing; creates the
   issue (one request, never retried) with the label `enhancement`, `bug` or
   `documentation`; stores `created` with number and URL; and replaces the
