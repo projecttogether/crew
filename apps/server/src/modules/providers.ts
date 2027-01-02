@@ -15,8 +15,7 @@ import type { CheckResult } from "@crew/shared/api/common";
 import { getDb, type DbOrTx } from "../db/client";
 import { agents, providers } from "../db/schema";
 import { encryptSecret, secretHint } from "../core/crypto";
-import { audit } from "../core/audit";
-import { notifyConfigChanged } from "../core/config-events";
+import { changeConfiguration } from "../core/config-events";
 import type { Actor } from "../auth/principal";
 import type { AppEnv } from "../http/env";
 import { AppError, conflict, notFound } from "../http/errors";
@@ -79,7 +78,7 @@ export async function readProvider(id: string): Promise<Provider> {
 }
 
 export async function createProvider(actor: Actor, input: ProviderCreate): Promise<Provider> {
-  const row = await getDb().transaction(async (tx) => {
+  const row = await changeConfiguration(actor, async (tx) => {
     const [created] = await tx
       .insert(providers)
       .values({
@@ -90,20 +89,22 @@ export async function createProvider(actor: Actor, input: ProviderCreate): Promi
         apiKeyHint: input.apiKey ? secretHint(input.apiKey) : null,
       })
       .returning();
-    await audit(tx, actor, {
-      action: "provider.created",
-      entityType: "provider",
-      entityId: created!.id,
-      summary: `Added provider "${input.name}" (${PROVIDER_LABELS[input.kind]})`,
-    });
-    return created!;
+    return {
+      value: created!,
+      entry: {
+        action: "provider.created",
+        entityType: "provider",
+        entityId: created!.id,
+        summary: `Added provider "${input.name}" (${PROVIDER_LABELS[input.kind]})`,
+      },
+    };
   });
   return toProvider(row, 0);
 }
 
 export async function updateProvider(actor: Actor, id: string, input: ProviderUpdate): Promise<Provider> {
   const db = getDb();
-  const row = await db.transaction(async (tx) => {
+  const row = await changeConfiguration(actor, async (tx) => {
     const current = await load(tx, id);
     if (current.kind === "openai_compatible" && input.baseUrl === null) {
       throw conflict("An OpenAI-compatible provider needs a base URL");
@@ -119,21 +120,22 @@ export async function updateProvider(actor: Actor, id: string, input: ProviderUp
       changes.apiKeyHint = input.apiKey ? secretHint(input.apiKey) : null;
     }
     const [updated] = await tx.update(providers).set(changes).where(eq(providers.id, id)).returning();
-    await audit(tx, actor, {
-      action: "provider.updated",
-      entityType: "provider",
-      entityId: id,
-      summary: `Changed provider "${updated!.name}"${input.apiKey !== undefined ? " (API key replaced)" : ""}`,
-    });
-    await notifyConfigChanged(tx);
-    return updated!;
+    return {
+      value: updated!,
+      entry: {
+        action: "provider.updated",
+        entityType: "provider",
+        entityId: id,
+        summary: `Changed provider "${updated!.name}"${input.apiKey !== undefined ? " (API key replaced)" : ""}`,
+      },
+    };
   });
   const counts = await agentCounts(db);
   return toProvider(row, counts.get(id) ?? 0);
 }
 
 export async function deleteProvider(actor: Actor, id: string): Promise<void> {
-  await getDb().transaction(async (tx) => {
+  await changeConfiguration(actor, async (tx) => {
     const current = await load(tx, id);
     const [used] = await tx
       .select({ name: agents.name })
@@ -143,12 +145,15 @@ export async function deleteProvider(actor: Actor, id: string): Promise<void> {
     if (used)
       throw conflict(`The agent "${used.name}" uses this provider. Choose another provider there first.`);
     await tx.delete(providers).where(eq(providers.id, id));
-    await audit(tx, actor, {
-      action: "provider.deleted",
-      entityType: "provider",
-      entityId: id,
-      summary: `Deleted provider "${current.name}"`,
-    });
+    return {
+      value: undefined,
+      entry: {
+        action: "provider.deleted",
+        entityType: "provider",
+        entityId: id,
+        summary: `Deleted provider "${current.name}"`,
+      },
+    };
   });
 }
 

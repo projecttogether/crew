@@ -11,6 +11,7 @@ import {
 } from "../agent/thread-check";
 import { logger } from "../logger";
 import type { BotConfig } from "./config-store";
+import { questionColumn, resultColumns } from "./exchange-record";
 import { PERSON_SUBTYPES, type SlackPort, type SlackThreadMessage } from "./slack-port";
 
 /** A thread is checked once nobody wrote in it for this long. */
@@ -289,9 +290,7 @@ export async function checkThread(deps: WatchDeps, watch: ClaimedWatch): Promise
   const started = Date.now();
   const result = await (deps.runCheck ?? defaultRunThreadCheck)({ agent, messages });
   const reply = result.outcome === "note" ? replyFor(result, agent, null) : null;
-  const keepText = current.settings.retentionDays > 0;
   const transcript = messages.map((message) => `[${message.author}] ${message.text}`).join("\n");
-  const cited = result.sources.filter((source) => result.citedRefs.includes(source.ref));
 
   const stored = await db.transaction(async (tx) => {
     // One check at a time per thread; the agent may have spoken meanwhile (a mention).
@@ -311,8 +310,9 @@ export async function checkThread(deps: WatchDeps, watch: ClaimedWatch): Promise
       sql`select ${agentSpoke(agent.id, watch.channelId, watch.threadTs)} as spoke`,
     );
     const tooLate = result.outcome === "note" && Boolean(meanwhile.rows[0]?.spoke);
-    const outcome = tooLate ? "silent" : result.outcome;
-    const reason = tooLate ? "The agent spoke in the thread meanwhile" : result.reason;
+    const kept: PipelineResult = tooLate
+      ? { ...result, outcome: "silent", reason: "The agent spoke in the thread meanwhile", citedRefs: [] }
+      : result;
     const [row] = await tx
       .insert(exchanges)
       .values({
@@ -322,20 +322,9 @@ export async function checkThread(deps: WatchDeps, watch: ClaimedWatch): Promise
         slackUserId: null,
         messageTs: newest,
         threadTs: watch.threadTs,
-        question: keepText ? transcript.slice(0, 4000) : null,
-        answer: keepText && outcome === "note" ? (reply?.text ?? null) : null,
-        outcome,
-        reason: keepText ? reason : null,
-        searchQueries: keepText ? result.searchQueries : [],
-        sources: outcome === "note" ? cited.map((source) => ({ title: source.title, url: source.url })) : [],
-        sourcesFound: result.sourcesFound,
-        provider: result.provider,
-        model: result.model,
-        usedFallback: result.usedFallback,
-        error: result.error,
+        question: questionColumn(current.settings, transcript),
+        ...resultColumns(current.settings, kept, tooLate ? null : reply),
         latencyMs: Date.now() - started,
-        inputTokens: result.usage.inputTokens,
-        outputTokens: result.usage.outputTokens,
       })
       .onConflictDoNothing()
       .returning({ id: exchanges.id, outcome: exchanges.outcome });

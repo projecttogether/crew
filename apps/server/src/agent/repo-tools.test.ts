@@ -529,11 +529,12 @@ describe("GitHub App permissions", () => {
       if (url.endsWith("/installation")) return Response.json({ id: 5 });
       if (url.endsWith("/access_tokens")) return token(422)();
       authorizations.push(headers.authorization ?? null);
-      return Response.json([]);
+      return Response.json(url.includes("/search/") ? { total_count: 0, items: [] } : []);
     });
     const { run } = toolsWith([loaded("example-org/app", {}, credentials)]);
     expect(await run("list_releases", {})).toBe("No releases.");
-    expect(authorizations).toEqual([null]);
+    expect(await run("search_issues", { query: "chart" })).toBe('No issues match "chart".');
+    expect(authorizations).toEqual([null, null]);
   });
 
   it("names the missing permission when the anonymous read finds nothing", async () => {
@@ -541,11 +542,18 @@ describe("GitHub App permissions", () => {
       const url = String(input);
       if (url.endsWith("/installation")) return Response.json({ id: 5 });
       if (url.endsWith("/access_tokens")) return token(422)();
-      return new Response("{}", { status: 404 });
+      // The search answers 422 for a repository it may not show.
+      return new Response("{}", { status: url.includes("/search/") ? 422 : 404 });
     });
     const { run } = toolsWith([loaded("example-org/app", {}, credentials)]);
     await expect(run("list_workflow_runs", {})).rejects.toThrow(
       "Could not list the workflow runs: The GitHub App lacks a permission on example-org/app (actions: read).",
+    );
+    await expect(run("search_issues", { query: "chart" })).rejects.toThrow(
+      "The issue search failed: The GitHub App lacks a permission on example-org/app (issues: read).",
+    );
+    await expect(run("list_pull_requests", { state: "merged" })).rejects.toThrow(
+      "Could not search the pull requests: The GitHub App lacks a permission on example-org/app (pull_requests: read).",
     );
   });
 

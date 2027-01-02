@@ -1,9 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
 import type { Status } from "@crew/shared/api/status";
 import { api } from "@/lib/api";
+import { statusKey } from "@/lib/query-keys";
 
 export const statusQuery = {
-  queryKey: ["status"] as const,
+  queryKey: statusKey,
   queryFn: () => api.get<Status>("/status"),
 };
 

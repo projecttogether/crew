@@ -1,13 +1,8 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import type { CheckResult } from "@crew/shared/api/common";
 import type { Provider, ProviderCreate, ProviderModels, ProviderUpdate } from "@crew/shared/api/providers";
 import { api } from "@/lib/api";
-
-export const providerKeys = {
-  all: ["providers"] as const,
-  list: ["providers", "list"] as const,
-  models: (id: string) => ["providers", "models", id] as const,
-};
+import { providerKeys, useRefreshAfter } from "@/lib/query-keys";
 
 /** Every signed-in role may read the list (the agent form picks from it). */
 export function useProviders() {
@@ -28,38 +23,25 @@ export function useProviderModels(id: string | null | undefined) {
   });
 }
 
-/** Adding or deleting a provider also changes the overview's setup checklist. */
-function useInvalidateProviders() {
-  const client = useQueryClient();
-  return () =>
-    Promise.all([
-      client.invalidateQueries({ queryKey: providerKeys.all }),
-      client.invalidateQueries({ queryKey: ["status"] }),
-    ]);
-}
-
 export function useCreateProvider() {
-  const invalidate = useInvalidateProviders();
   return useMutation({
     mutationFn: (input: ProviderCreate) => api.post<Provider>("/providers", input),
-    onSuccess: invalidate,
+    onSuccess: useRefreshAfter("providers"),
   });
 }
 
 export function useUpdateProvider() {
-  const client = useQueryClient();
   return useMutation({
     mutationFn: ({ id, ...input }: ProviderUpdate & { id: string }) =>
       api.patch<Provider>(`/providers/${id}`, input),
-    onSuccess: () => client.invalidateQueries({ queryKey: providerKeys.all }),
+    onSuccess: useRefreshAfter("providers"),
   });
 }
 
 export function useDeleteProvider() {
-  const invalidate = useInvalidateProviders();
   return useMutation({
     mutationFn: (id: string) => api.delete(`/providers/${id}`),
-    onSuccess: invalidate,
+    onSuccess: useRefreshAfter("providers"),
   });
 }
 

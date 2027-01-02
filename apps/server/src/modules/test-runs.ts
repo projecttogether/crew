@@ -12,14 +12,13 @@ import {
 } from "@crew/shared/api/agents";
 import { getDb, type Db, type DbOrTx, type Tx } from "../db/client";
 import { agents, agentTests, testRuns, type StoredTestRunItem } from "../db/schema";
-import { audit } from "../core/audit";
-import { notifyConfigChanged } from "../core/config-events";
+import { changeConfiguration } from "../core/config-events";
 import type { Actor } from "../auth/principal";
 import type { AppEnv } from "../http/env";
 import { AppError, conflict, notFound } from "../http/errors";
 import { idParam, jsonBody, requireUser } from "../http/middleware";
 import { logger } from "../logger";
-import { caseOf, runCase, saveTestResult, testRuntime, type CaseRun } from "./agents";
+import { caseOf, runCase, sameTest, saveTestResult, testRuntime, type CaseRun } from "./agents";
 import { iso, isoRequired } from "./util";
 
 /** A running run whose counts did not change for this long was interrupted. */
@@ -254,28 +253,12 @@ export async function startTestRun(
   return { run: toRun(created), finished };
 }
 
-/**
- * What makes a test the same test across runs: an edited one is a new test.
- * The evidence does not change the verdict, so it does not count.
- */
-const definition = (item: TestRunItem) =>
-  JSON.stringify([
-    item.question,
-    item.expectation,
-    item.expectedUrl,
-    item.mustSay,
-    item.headline,
-    item.mentioned,
-  ]);
-
 /** Tests in both runs, unchanged, whose verdict changed: newly failing first. */
 export function changesBetween(previous: TestRunItem[], current: TestRunItem[]): TestRunItem[] {
   const before = new Map(previous.map((item) => [item.testId, item]));
   const changed = current.filter((item) => {
     const earlier = before.get(item.testId);
-    return (
-      earlier !== undefined && definition(earlier) === definition(item) && earlier.passed !== item.passed
-    );
+    return earlier !== undefined && sameTest(earlier, item) && earlier.passed !== item.passed;
   });
   return [...changed.filter((item) => !item.passed), ...changed.filter((item) => item.passed)];
 }
@@ -347,20 +330,22 @@ export async function setTestSchedule(
   agentId: string,
   schedule: TestSchedule,
 ): Promise<TestSchedule> {
-  await getDb().transaction(async (tx) => {
+  await changeConfiguration(actor, async (tx) => {
     const [row] = await tx
       .update(agents)
       .set({ testSchedule: schedule })
       .where(eq(agents.id, agentId))
       .returning({ name: agents.name });
     if (!row) throw notFound("Agent not found");
-    await audit(tx, actor, {
-      action: "agent.test_schedule",
-      entityType: "agent",
-      entityId: agentId,
-      summary: `Set the automatic test runs of agent "${row.name}" to ${schedule}`,
-    });
-    await notifyConfigChanged(tx);
+    return {
+      value: undefined,
+      entry: {
+        action: "agent.test_schedule",
+        entityType: "agent",
+        entityId: agentId,
+        summary: `Set the automatic test runs of agent "${row.name}" to ${schedule}`,
+      },
+    };
   });
   return schedule;
 }

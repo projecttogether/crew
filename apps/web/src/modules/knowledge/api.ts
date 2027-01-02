@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import type {
   KnowledgeSource,
   KnowledgeSourceCreate,
@@ -6,8 +6,7 @@ import type {
   KnowledgeTestResult,
 } from "@crew/shared/api/knowledge";
 import { api } from "@/lib/api";
-
-export const knowledgeKeys = { all: ["knowledge"] as const, list: ["knowledge", "list"] as const };
+import { knowledgeKeys, useRefreshAfter } from "@/lib/query-keys";
 
 /** Every signed-in role may read the list (the agent form picks from it). */
 export const knowledgeSourcesQuery = {
@@ -19,38 +18,25 @@ export function useKnowledgeSources() {
   return useQuery(knowledgeSourcesQuery);
 }
 
-/** Adding or deleting a source also changes the overview's setup checklist. */
-function useInvalidateKnowledgeSources() {
-  const client = useQueryClient();
-  return () =>
-    Promise.all([
-      client.invalidateQueries({ queryKey: knowledgeKeys.all }),
-      client.invalidateQueries({ queryKey: ["status"] }),
-    ]);
-}
-
 export function useCreateKnowledgeSource() {
-  const invalidate = useInvalidateKnowledgeSources();
   return useMutation({
     mutationFn: (input: KnowledgeSourceCreate) => api.post<KnowledgeSource>("/knowledge-sources", input),
-    onSuccess: invalidate,
+    onSuccess: useRefreshAfter("knowledge"),
   });
 }
 
 export function useUpdateKnowledgeSource() {
-  const client = useQueryClient();
   return useMutation({
     mutationFn: ({ id, ...input }: KnowledgeSourceUpdate & { id: string }) =>
       api.patch<KnowledgeSource>(`/knowledge-sources/${id}`, input),
-    onSuccess: () => client.invalidateQueries({ queryKey: knowledgeKeys.all }),
+    onSuccess: useRefreshAfter("knowledge"),
   });
 }
 
 export function useDeleteKnowledgeSource() {
-  const invalidate = useInvalidateKnowledgeSources();
   return useMutation({
     mutationFn: (id: string) => api.delete(`/knowledge-sources/${id}`),
-    onSuccess: invalidate,
+    onSuccess: useRefreshAfter("knowledge"),
   });
 }
 

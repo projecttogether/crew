@@ -12,8 +12,7 @@ import {
 import { getDb } from "../db/client";
 import { agentChannels } from "../db/schema";
 import { decryptSecret, encryptSecret, secretHint } from "../core/crypto";
-import { audit } from "../core/audit";
-import { notifyConfigChanged } from "../core/config-events";
+import { changeConfiguration } from "../core/config-events";
 import { getStoredSlack, putStoredSlack, type StoredSlack } from "../core/settings";
 import type { Actor } from "../auth/principal";
 import type { AppEnv } from "../http/env";
@@ -47,7 +46,7 @@ export async function readSlack(): Promise<SlackSettings> {
 }
 
 export async function saveSlack(actor: Actor, input: SlackSettingsUpdate): Promise<SlackSettings> {
-  const stored = await getDb().transaction(async (tx) => {
+  const stored = await changeConfiguration(actor, async (tx) => {
     const current = await getStoredSlack(tx);
     const next: StoredSlack = { ...current };
     const changed: string[] = [];
@@ -73,15 +72,17 @@ export async function saveSlack(actor: Actor, input: SlackSettingsUpdate): Promi
       changed.push("alert channel");
     }
     await putStoredSlack(tx, next);
-    if (changed.length > 0) {
-      await audit(tx, actor, {
-        action: "slack.updated",
-        entityType: "slack",
-        summary: `Changed the Slack connection: ${changed.join(", ")}`,
-      });
-    }
-    await notifyConfigChanged(tx);
-    return next;
+    return {
+      value: next,
+      entry:
+        changed.length > 0
+          ? {
+              action: "slack.updated",
+              entityType: "slack",
+              summary: `Changed the Slack connection: ${changed.join(", ")}`,
+            }
+          : null,
+    };
   });
   return toSettings(stored);
 }
@@ -107,7 +108,7 @@ export async function checkSlack(): Promise<SlackCheckResult> {
     stored.appTokenEncrypted ? decryptSecret(stored.appTokenEncrypted) : null,
   );
   if (check.teamId) {
-    await db.transaction(async (tx) => {
+    await changeConfiguration(null, async (tx) => {
       const current = await getStoredSlack(tx);
       await putStoredSlack(tx, {
         ...current,
@@ -118,7 +119,7 @@ export async function checkSlack(): Promise<SlackCheckResult> {
         botName: check.botName,
         missingScopes: check.missingScopes,
       });
-      await notifyConfigChanged(tx);
+      return { value: undefined, entry: null };
     });
   }
   return {

@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import { and, asc, eq, inArray, isNull, ne } from "drizzle-orm";
+import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import {
   agentInputSchema,
   agentTestInputSchema,
@@ -27,8 +28,7 @@ import {
   knowledgeSources,
   providers,
 } from "../db/schema";
-import { audit } from "../core/audit";
-import { notifyConfigChanged } from "../core/config-events";
+import { changeConfiguration } from "../core/config-events";
 import { getAppSettings } from "../core/settings";
 import type { Actor } from "../auth/principal";
 import type { AppEnv } from "../http/env";
@@ -227,18 +227,19 @@ export async function listAgents(): Promise<Agent[]> {
 export async function createAgent(actor: Actor, input: AgentInput): Promise<Agent> {
   const db = getDb();
   const names = await lookUpChannelNames(db, input.channels);
-  const id = await db.transaction(async (tx) => {
+  const id = await changeConfiguration(actor, async (tx) => {
     await checkReferences(tx, input, null);
     const [created] = await tx.insert(agents).values(columns(input)).returning({ id: agents.id });
     await writeLinks(tx, created!.id, input, names);
-    await audit(tx, actor, {
-      action: "agent.created",
-      entityType: "agent",
-      entityId: created!.id,
-      summary: `Created agent "${input.name}"`,
-    });
-    await notifyConfigChanged(tx);
-    return created!.id;
+    return {
+      value: created!.id,
+      entry: {
+        action: "agent.created",
+        entityType: "agent",
+        entityId: created!.id,
+        summary: `Created agent "${input.name}"`,
+      },
+    };
   });
   return loadAgent(db, id);
 }
@@ -247,7 +248,7 @@ export async function createAgent(actor: Actor, input: AgentInput): Promise<Agen
 export async function updateAgent(actor: Actor, id: string, input: AgentUpdate): Promise<Agent> {
   const db = getDb();
   const names = await lookUpChannelNames(db, input.channels);
-  await db.transaction(async (tx) => {
+  await changeConfiguration(actor, async (tx) => {
     // The row lock makes simultaneous saves of the same version wait here and
     // then see the new version, so only the first one goes through.
     const [current] = await tx
@@ -265,29 +266,33 @@ export async function updateAgent(actor: Actor, id: string, input: AgentUpdate):
       .set({ ...columns(input), version: current.version + 1, updatedAt: new Date() })
       .where(eq(agents.id, id));
     await writeLinks(tx, id, input, names);
-    await audit(tx, actor, {
-      action: "agent.updated",
-      entityType: "agent",
-      entityId: id,
-      summary: `Changed agent "${input.name}"`,
-    });
-    await notifyConfigChanged(tx);
+    return {
+      value: undefined,
+      entry: {
+        action: "agent.updated",
+        entityType: "agent",
+        entityId: id,
+        summary: `Changed agent "${input.name}"`,
+      },
+    };
   });
   return loadAgent(db, id);
 }
 
 export async function deleteAgent(actor: Actor, id: string): Promise<void> {
-  await getDb().transaction(async (tx) => {
+  await changeConfiguration(actor, async (tx) => {
     const [current] = await tx.select({ name: agents.name }).from(agents).where(eq(agents.id, id));
     if (!current) throw notFound("Agent not found");
     await tx.delete(agents).where(eq(agents.id, id));
-    await audit(tx, actor, {
-      action: "agent.deleted",
-      entityType: "agent",
-      entityId: id,
-      summary: `Deleted agent "${current.name}"`,
-    });
-    await notifyConfigChanged(tx);
+    return {
+      value: undefined,
+      entry: {
+        action: "agent.deleted",
+        entityType: "agent",
+        entityId: id,
+        summary: `Deleted agent "${current.name}"`,
+      },
+    };
   });
 }
 
@@ -604,6 +609,28 @@ export function caseOf(row: TestRow) {
 }
 
 /**
+ * The fields that decide a test's verdict: with one of them changed it is
+ * another test, to which the old one's results do not belong. The evidence
+ * does not count: it only shows what the search gave.
+ */
+const DECIDES_VERDICT = {
+  question: true,
+  expectation: true,
+  expectedUrl: true,
+  mustSay: true,
+  evidence: false,
+  headline: true,
+  mentioned: true,
+} satisfies Record<keyof AgentTestInput, boolean>;
+const DECIDING = (Object.keys(DECIDES_VERDICT) as (keyof AgentTestInput)[]).filter(
+  (field) => DECIDES_VERDICT[field],
+);
+
+/** Whether two states of a saved test are the same test, so that their verdicts compare. */
+export const sameTest = (a: AgentTestInput, b: AgentTestInput) =>
+  DECIDING.every((field) => JSON.stringify(a[field]) === JSON.stringify(b[field]));
+
+/**
  * Stores a run as the test's last result, only while the test is as it was
  * run: a run of all tests takes minutes, and a test edited meanwhile must not
  * get the old question's result. Returns the test (as it was run, when it was
@@ -623,14 +650,9 @@ export async function saveTestResult(db: DbOrTx, row: TestRow, run: CaseRun): Pr
     .where(
       and(
         eq(agentTests.id, row.id),
-        eq(agentTests.question, row.question),
-        eq(agentTests.expectation, row.expectation),
-        row.expectedUrl === null
-          ? isNull(agentTests.expectedUrl)
-          : eq(agentTests.expectedUrl, row.expectedUrl),
-        eq(agentTests.mustSay, row.mustSay),
-        row.headline === null ? isNull(agentTests.headline) : eq(agentTests.headline, row.headline),
-        eq(agentTests.mentioned, row.mentioned),
+        ...DECIDING.map((field) =>
+          row[field] === null ? isNull(agentTests[field]) : eq(agentTests[field] as AnyPgColumn, row[field]),
+        ),
       ),
     )
     .returning();
@@ -659,6 +681,38 @@ export function testColumns(input: AgentTestInput) {
     headline: input.headline,
     mentioned: input.mentioned,
   };
+}
+
+export async function addTest(db: DbOrTx, agentId: string, input: AgentTestInput): Promise<AgentTest> {
+  const [row] = await db
+    .insert(agentTests)
+    .values({ agentId, ...testColumns(input) })
+    .returning();
+  return toTest(row!);
+}
+
+/** Saves an edited test, which loses its last result: that was the old test's. */
+export async function editTest(
+  db: DbOrTx,
+  agentId: string,
+  testId: string,
+  input: AgentTestInput,
+): Promise<AgentTest> {
+  const [row] = await db
+    .update(agentTests)
+    .set({
+      ...testColumns(input),
+      lastRunAt: null,
+      lastPassed: null,
+      lastOutcome: null,
+      lastAnswer: null,
+      lastFailure: null,
+      updatedAt: new Date(),
+    })
+    .where(and(eq(agentTests.id, testId), eq(agentTests.agentId, agentId)))
+    .returning();
+  if (!row) throw notFound("Test not found");
+  return toTest(row);
 }
 
 async function loadTest(db: DbOrTx, agentId: string, testId: string) {
@@ -754,11 +808,7 @@ router.post("/agents/:id/tests", async (c) => {
   const input = await jsonBody(c, agentTestInputSchema);
   const db = getDb();
   await loadAgent(db, id);
-  const [row] = await db
-    .insert(agentTests)
-    .values({ agentId: id, ...testColumns(input) })
-    .returning();
-  return c.json(toTest(row!), 201);
+  return c.json(await addTest(db, id, input), 201);
 });
 
 router.put("/agents/:id/tests/:testId", async (c) => {
@@ -766,22 +816,7 @@ router.put("/agents/:id/tests/:testId", async (c) => {
   const id = idParam(c);
   const testId = idParam(c, "testId");
   const input = await jsonBody(c, agentTestInputSchema);
-  const db = getDb();
-  await loadTest(db, id, testId);
-  const [row] = await db
-    .update(agentTests)
-    .set({
-      ...testColumns(input),
-      lastRunAt: null,
-      lastPassed: null,
-      lastOutcome: null,
-      lastAnswer: null,
-      lastFailure: null,
-      updatedAt: new Date(),
-    })
-    .where(eq(agentTests.id, testId))
-    .returning();
-  return c.json(toTest(row!));
+  return c.json(await editTest(getDb(), id, testId, input));
 });
 
 router.delete("/agents/:id/tests/:testId", async (c) => {
