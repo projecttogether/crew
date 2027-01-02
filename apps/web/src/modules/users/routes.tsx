@@ -1,12 +1,11 @@
-import { createRoute, type AnyRoute } from "@tanstack/react-router";
+import { createRoute, lazyRouteComponent, type AnyRoute } from "@tanstack/react-router";
 import { appRoute, requireAdmin } from "@/routes/app";
-import { UsersPage } from "./users-page";
 
 const usersRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/users",
   beforeLoad: requireAdmin,
-  component: UsersPage,
+  component: lazyRouteComponent(() => import("./users-page"), "UsersPage"),
 });
 
 export const routes: AnyRoute[] = [usersRoute];

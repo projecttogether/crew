@@ -237,26 +237,28 @@ export function contextFilesBlock(
   repositories.forEach(({ snapshot, contextFiles }, index) => {
     if (!snapshot || (index > 0 && contextFiles.length === 0)) return;
     const label = (path: string) => (several ? `${snapshot.repository}: ${path}` : path);
-    const paths: string[] = [];
+    const paths = new Set<string>();
     const absent: string[] = [];
     for (const { path, matches } of contextFileMatches(snapshot, contextFiles)) {
       if (matches.length === 0) absent.push(path);
-      for (const match of matches) if (!paths.includes(match)) paths.push(match);
+      for (const match of matches) paths.add(match);
     }
     if (absent.length > 0)
       missing.push(several ? `${absent.join(", ")} (${snapshot.repository})` : absent.join(", "));
     const items: string[] = [];
     for (const path of paths) {
       const text = snapshot.files.get(path)!;
+      const tooLong = used + text.length > limit;
+      // Only the first file over the limit is cut; the others that don't fit are left out.
+      if (tooLong && (cutAt !== null || used >= limit)) {
+        leftOut.push(label(path));
+        continue;
+      }
       const lines = text.split(/\r?\n/);
       if (lines.length > 1 && lines.at(-1) === "") lines.pop();
       let kept = lines;
-      if (used + text.length > limit) {
-        if (cutAt !== null || used >= limit) {
-          leftOut.push(label(path));
-          continue;
-        }
-        // The first file over the limit is cut at a line; the rest are left out.
+      if (tooLong) {
+        // Cut at a line.
         let length = 0;
         const count = lines.findIndex((line) => (length += line.length + 1) > limit - used);
         kept = lines.slice(0, Math.max(count, 0));

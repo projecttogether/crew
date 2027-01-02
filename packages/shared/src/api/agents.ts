@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { OUTCOMES } from "../outcomes";
 import { idSchema, nullableText } from "./common";
 
 /**
@@ -272,21 +273,7 @@ export const DEFAULT_HEADLINE_MESSAGE =
 // Test console and saved tests
 // ---------------------------------------------------------------------------
 
-/**
- * headline: the message only named a topic; the agent waits for the request
- * in its thread. note: a Product Owner added a note to a thread that went
- * quiet, unasked. drafted: a Product Owner posted an issue draft on request.
- */
-export const OUTCOMES = [
-  "pending",
-  "answered",
-  "silent",
-  "headline",
-  "no_answer",
-  "error",
-  "note",
-  "drafted",
-] as const;
+export { OUTCOMES };
 export const outcomeSchema = z.enum(OUTCOMES);
 export type Outcome = z.infer<typeof outcomeSchema>;
 

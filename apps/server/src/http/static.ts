@@ -14,11 +14,18 @@ export function webApp() {
   const app = new Hono<AppEnv>();
   // Source maps hold the app's source; the Deploy workflow's builds upload them to the
   // error reporting service, which needs no public copy.
-  app.use("/assets/*", async (c, next) => (c.req.path.endsWith(".map") ? c.notFound() : next()));
+  app.use("/assets/*", async (c, next) => {
+    if (c.req.path.endsWith(".map")) return c.notFound();
+    await next();
+    // Also on uncompressed copies, so that a shared cache doesn't give them to every browser.
+    c.header("vary", "Accept-Encoding");
+  });
   app.use(
     "/assets/*",
     serveStatic({
       root: relativeRoot,
+      // The build's .br and .gz copies (scripts/precompress.mjs).
+      precompressed: true,
       onFound: (_path, c) => {
         c.header("cache-control", "public, max-age=31536000, immutable");
       },

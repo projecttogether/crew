@@ -16,6 +16,8 @@ describe("webApp", () => {
       path.join(dist, "assets/index-abc.js"),
       "console.log(1);\n//# sourceMappingURL=index-abc.js.map",
     );
+    writeFileSync(path.join(dist, "assets/index-abc.js.br"), "brotli");
+    writeFileSync(path.join(dist, "assets/index-abc.js.gz"), "gzip");
     writeFileSync(path.join(dist, "assets/index-abc.js.map"), '{"version":3,"sources":["app.tsx"]}');
     process.env.WEB_DIST_DIR = dist;
     resetConfigForTests();
@@ -26,6 +28,23 @@ describe("webApp", () => {
     else process.env.WEB_DIST_DIR = saved;
     resetConfigForTests();
     rmSync(dist, { recursive: true, force: true });
+  });
+
+  it("sends the compressed copy the browser accepts", async () => {
+    const app = webApp();
+    const get = (encoding?: string) =>
+      app.request("/assets/index-abc.js", { headers: encoding ? { "accept-encoding": encoding } : {} });
+    const br = await get("gzip, deflate, br, zstd");
+    expect(br.headers.get("content-encoding")).toBe("br");
+    expect(br.headers.get("vary")).toMatch(/accept-encoding/i);
+    expect(br.headers.get("content-type")).toMatch(/javascript/);
+    expect(br.headers.get("cache-control")).toContain("immutable");
+    expect(await br.text()).toBe("brotli");
+    expect((await get("gzip")).headers.get("content-encoding")).toBe("gzip");
+    const plain = await get();
+    expect(plain.headers.get("content-encoding")).toBeNull();
+    expect(plain.headers.get("vary")).toBe("Accept-Encoding");
+    expect(await plain.text()).toContain("console.log(1)");
   });
 
   it("serves the assets but not their source maps", async () => {

@@ -292,11 +292,27 @@ tool choice gets `auto`, and the loop asks again for `final_answer` when the
 model answers in text. Anthropic models that reject a forced tool choice
 (Claude Sonnet 5.5, Opus 5.5) get `auto` and a line in the system prompt that
 names the tool to call; the adapter remembers such a model until the process
-restarts. Mistral's reasoning models (`mistral-large-4`, Magistral) send
-their reply as chunks, their reasoning in `thinking` chunks and the answer in
-`text` chunks; the adapter keeps only the text. A provider's model list
-leaves out models that its API marks as unable to chat (Mistral's
+restarts. Each turn of a tool loop sends the whole conversation again, so the
+Anthropic adapter marks its end for the prompt cache (`cache_control`): the
+next turn reads the earlier part from the cache. The stored input tokens count
+all of them, cached or not. Mistral's reasoning models (`mistral-large-4`,
+Magistral) send their reply as chunks, their reasoning in `thinking` chunks and
+the answer in `text` chunks; the adapter keeps only the text. A provider's
+model list leaves out models that its API marks as unable to chat (Mistral's
 `capabilities.completion_chat`: speech, OCR and embedding models).
+
+## Loading the admin app
+
+The first load brings only the frame and the overview; every other page is
+loaded when it is opened (`lazyRouteComponent` in the `routes.tsx` of its
+module). To keep it that way, what the frame and the `routes.tsx` files import
+stays free of page code and of zod: search parameters are read with
+`lib/search-params.ts`. The libraries every page needs are a file of their own
+(`framework`, `vite.config.ts`), which browsers keep across deploys that don't
+change them. The build writes Brotli and gzip copies of scripts and styles
+(`scripts/precompress.mjs`), which the server sends to browsers that accept
+them; API answers are compressed as they are sent. The reverse proxy needs no
+compression of its own.
 
 ## Configuration changes
 

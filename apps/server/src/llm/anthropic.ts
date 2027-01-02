@@ -54,6 +54,25 @@ function toAnthropicToolMessages(messages: ToolMessage[]): Anthropic.MessagePara
   });
 }
 
+/**
+ * Marks the end of the conversation so far for the prompt cache: the next turn
+ * of a tool loop sends it all again, and the provider reads the cached part
+ * faster and at a lower price.
+ */
+function withCacheBreakpoint(messages: Anthropic.MessageParam[]): Anthropic.MessageParam[] {
+  const last = messages.at(-1);
+  if (last?.role !== "user" || typeof last.content === "string") return messages;
+  const block = last.content.at(-1);
+  if (block?.type !== "text" && block?.type !== "image" && block?.type !== "tool_result") return messages;
+  const marked = { ...block, cache_control: { type: "ephemeral" as const } };
+  return [...messages.slice(0, -1), { role: "user", content: [...last.content.slice(0, -1), marked] }];
+}
+
+/** Every token of the prompt: `input_tokens` leaves out those written to or read from the cache. */
+function inputTokens(usage: Anthropic.Usage): number {
+  return usage.input_tokens + (usage.cache_creation_input_tokens ?? 0) + (usage.cache_read_input_tokens ?? 0);
+}
+
 export function mapAnthropicError(error: unknown): LlmError {
   if (error instanceof LlmError) return error;
   if (error instanceof Anthropic.AuthenticationError || error instanceof Anthropic.PermissionDeniedError)
@@ -115,18 +134,20 @@ export function anthropicClient(connection: ProviderConnection): LlmClient {
       .join("");
     return {
       text,
-      inputTokens: response.usage.input_tokens,
+      inputTokens: inputTokens(response.usage),
       outputTokens: response.usage.output_tokens,
       refused: response.stop_reason === "refusal",
     };
   }
 
   async function chatTools(request: ToolRequest, forced: boolean): Promise<ToolResponse> {
+    const messages = toAnthropicToolMessages(request.messages);
     const response = await client.messages.create({
       model: request.model,
       max_tokens: MAX_TOKENS,
       system: forced ? request.system : `${request.system}\n\n${toolInstruction(request.toolChoice)}`,
-      messages: toAnthropicToolMessages(request.messages),
+      // A request for one named tool ends the loop, with other tools: nothing reads its cache.
+      messages: request.toolChoice === "any" ? withCacheBreakpoint(messages) : messages,
       tools: request.tools.map((tool) => ({
         name: tool.name,
         description: tool.description,
@@ -146,7 +167,7 @@ export function anthropicClient(connection: ProviderConnection): LlmClient {
       toolCalls: response.content
         .filter((block): block is Anthropic.ToolUseBlock => block.type === "tool_use")
         .map((block) => ({ id: block.id, name: block.name, input: block.input })),
-      inputTokens: response.usage.input_tokens,
+      inputTokens: inputTokens(response.usage),
       outputTokens: response.usage.output_tokens,
       refused: response.stop_reason === "refusal",
     };

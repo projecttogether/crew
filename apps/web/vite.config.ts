@@ -31,6 +31,18 @@ export default defineConfig({
         // code mapping app:/// → repository root).
         sourcemapPathTransform: (source, sourcemapPath) =>
           `app:///${path.relative(repositoryRoot, path.resolve(path.dirname(sourcemapPath), source))}`,
+        // The libraries every page needs, in a file of their own: it changes
+        // only with their versions, so browsers keep it across most deploys.
+        codeSplitting: {
+          groups: [
+            {
+              name: "framework",
+              test: /node_modules[\\/](react|react-dom|scheduler|@tanstack|tailwind-merge|@radix-ui|@floating-ui)[\\/]/,
+              // Only what the first load needs; the rest stays with its pages.
+              tags: ["$initial"],
+            },
+          ],
+        },
       },
     },
   },
