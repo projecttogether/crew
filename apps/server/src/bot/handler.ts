@@ -14,6 +14,7 @@ import { draftMessage } from "../agent/issue-drafts";
 import type { ImageInput } from "../llm";
 import { logger } from "../logger";
 import type { BotConfig } from "./config-store";
+import { questionColumn, resultColumns, type Retention } from "./exchange-record";
 import { PERSON_SUBTYPES, type SlackFile, type SlackPort } from "./slack-port";
 import { recordThreadActivity } from "./thread-watch";
 
@@ -182,7 +183,6 @@ export async function handleMessage(deps: HandlerDeps, event: MessageEvent, turn
   if (!consider) return drop();
 
   const question = cleanSlackText(event.text ?? "", botUserId).slice(0, 4000);
-  const keepText = current.settings.retentionDays > 0;
   let exchangeId = turn?.exchangeId;
   if (!exchangeId) {
     // One row per Slack message: a redelivered event finds it and stops here.
@@ -195,7 +195,7 @@ export async function handleMessage(deps: HandlerDeps, event: MessageEvent, turn
         slackUserId: event.user,
         messageTs: event.ts,
         threadTs: event.thread_ts ?? null,
-        question: keepText ? question : null,
+        question: questionColumn(current.settings, question),
       })
       .onConflictDoNothing()
       .returning({ id: exchanges.id });
@@ -224,7 +224,15 @@ export async function handleMessage(deps: HandlerDeps, event: MessageEvent, turn
   }
 
   const answer = () =>
-    answerMessage(deps, { event, exchangeId: id, agent, question, keepText, mentioned, underHeadline });
+    answerMessage(deps, {
+      event,
+      exchangeId: id,
+      agent,
+      question,
+      retention: current.settings,
+      mentioned,
+      underHeadline,
+    });
   if (deps.queue) deps.queue(answer);
   else await answer();
 }
@@ -239,14 +247,15 @@ type Answering = {
   exchangeId: string;
   agent: AgentRuntime;
   question: string;
-  keepText: boolean;
+  /** The settings the question was kept under: its answer is kept, or not, by the same ones. */
+  retention: Retention;
   mentioned: boolean;
   underHeadline: boolean;
 };
 
 /** Answers a message the agent took on, in its thread, and records the result in its exchange. */
 async function answerMessage(deps: HandlerDeps, answering: Answering): Promise<void> {
-  const { event, exchangeId, agent, question, keepText, mentioned, underHeadline } = answering;
+  const { event, exchangeId, agent, question, retention, mentioned, underHeadline } = answering;
   const { slack } = deps;
   const current = deps.config();
   const botUserId = current.slack?.botUserId ?? null;
@@ -293,12 +302,12 @@ async function answerMessage(deps: HandlerDeps, answering: Answering): Promise<v
     });
     reply = replyFor(result, agent, current.settings.errorMessage);
     if (result.outcome === "drafted" && result.issue) {
-      answerTs = await postDraft(deps, { event, exchangeId, agent, result, reply, keepText, threadTs });
+      answerTs = await postDraft(deps, { event, exchangeId, agent, result, reply, retention, threadTs });
     } else {
       // The outcome is stored before the reply is posted, so that a restart in
       // between never posts it twice: only exchanges still pending are resumed.
       // When the database fails here, the bot answers anyway.
-      await recordResult(deps.db, exchangeId, { result, reply, keepText, postError: null }).catch(
+      await recordResult(deps.db, exchangeId, resultColumns(retention, result, reply)).catch(
         (error: unknown) => logger.warn({ err: error, agentId: agent.id }, "could not record the result"),
       );
     }
@@ -324,10 +333,7 @@ async function answerMessage(deps: HandlerDeps, answering: Answering): Promise<v
   }
 
   await recordResult(deps.db, exchangeId, {
-    result,
-    reply,
-    keepText,
-    postError,
+    ...resultColumns(retention, result, reply, postError),
     answerTs,
     latencyMs: Date.now() - started,
   });
@@ -346,11 +352,11 @@ async function postDraft(
     agent: AgentRuntime;
     result: PipelineResult;
     reply: Reply | null;
-    keepText: boolean;
+    retention: Retention;
     threadTs: string;
   },
 ): Promise<string | null> {
-  const { event, exchangeId, agent, result, reply, keepText, threadTs } = drafting;
+  const { event, exchangeId, agent, result, reply, retention, threadTs } = drafting;
   const issue = result.issue!;
   const draft = await deps.db.transaction(async (tx) => {
     const [row] = await tx
@@ -366,7 +372,7 @@ async function postDraft(
         body: issue.body,
       })
       .returning({ id: issueDrafts.id });
-    await recordResult(tx, exchangeId, { result, reply, keepText, postError: null });
+    await recordResult(tx, exchangeId, resultColumns(retention, result, reply));
     return row!;
   });
   const message = draftMessage({ ...issue, id: draft.id, status: "open", intro: reply?.text ?? null });
@@ -393,39 +399,17 @@ async function postDraft(
 async function recordResult(
   db: DbOrTx,
   exchangeId: string,
-  values: {
-    result: PipelineResult | null;
-    reply: Reply | null;
-    keepText: boolean;
-    postError: string | null;
-    answerTs?: string | null;
-    latencyMs?: number;
-  },
+  values: ReturnType<typeof resultColumns> & { answerTs?: string | null; latencyMs?: number },
 ) {
-  const { result, reply, keepText, postError } = values;
-  const outcome = postError ? "error" : (result?.outcome ?? "error");
-  const cited = result ? result.sources.filter((source) => result.citedRefs.includes(source.ref)) : [];
-  // The error message is a reply, not an answer: errors keep no answer text.
-  const answer = keepText && result?.outcome !== "error" ? (reply?.text ?? null) : null;
   await db
     .update(exchanges)
     .set({
-      outcome,
+      ...values,
       // Maintenance may have cleared this exchange while the model was running.
-      answer: sql`case when ${exchanges.textRemovedAt} is null then ${answer} end`,
-      reason: sql`case when ${exchanges.textRemovedAt} is null then ${keepText ? (result?.reason ?? null) : null} end`,
+      answer: sql`case when ${exchanges.textRemovedAt} is null then ${values.answer} end`,
+      reason: sql`case when ${exchanges.textRemovedAt} is null then ${values.reason} end`,
       searchQueries: sql`case when ${exchanges.textRemovedAt} is null
-        then ${JSON.stringify(keepText ? (result?.searchQueries ?? []) : [])}::jsonb else '[]'::jsonb end`,
-      sources: cited.map((source) => ({ title: source.title, url: source.url })),
-      sourcesFound: result?.sourcesFound ?? null,
-      provider: result?.provider ?? null,
-      model: result?.model ?? null,
-      usedFallback: result?.usedFallback ?? false,
-      error: postError ?? result?.error ?? null,
-      ...(values.answerTs === undefined ? {} : { answerTs: values.answerTs }),
-      ...(values.latencyMs === undefined ? {} : { latencyMs: values.latencyMs }),
-      inputTokens: result?.usage.inputTokens ?? 0,
-      outputTokens: result?.usage.outputTokens ?? 0,
+        then ${JSON.stringify(values.searchQueries)}::jsonb else '[]'::jsonb end`,
       updatedAt: sql`now()`,
     })
     .where(eq(exchanges.id, exchangeId));

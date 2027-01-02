@@ -450,6 +450,31 @@ describe("handleMessage", () => {
     expect(row).toMatchObject({ outcome: "silent", question: null, answer: null, reason: null });
   });
 
+  it("keeps no text of a message taken on with retention 0, also when it changes before the answer", async () => {
+    let settings = { ...DEFAULT_APP_SETTINGS, retentionDays: 0 };
+    const waiting: (() => Promise<void>)[] = [];
+    await handleMessage(
+      {
+        db: getDb(),
+        slack: fakeSlack().port,
+        config: () => botConfig(agent(), settings),
+        runPipeline: async () => result(),
+        queue: (task) => void waiting.push(task),
+      },
+      message(),
+    );
+    settings = { ...DEFAULT_APP_SETTINGS, retentionDays: 30 };
+    await waiting[0]!();
+    const [row] = await getDb().select().from(exchanges);
+    expect(row).toMatchObject({
+      outcome: "answered",
+      question: null,
+      answer: null,
+      reason: null,
+      searchQueries: [],
+    });
+  });
+
   it("does not restore text when maintenance clears an in-flight exchange", async () => {
     const db = getDb();
     const runPipeline = async () => {

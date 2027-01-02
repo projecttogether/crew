@@ -110,7 +110,8 @@ scripts/           build helpers, the dependency audit, the public repository ch
 - **Logging:** `logger` with ids and codes; never message texts, answers,
   tokens or personal data. No `console.*`, no `any`.
 - **Privacy:** exchanges store question/answer texts only while
-  `retentionDays > 0`; `runMaintenance` removes them after the period.
+  `retentionDays > 0` (`bot/exchange-record.ts` decides what an exchange
+  keeps); `runMaintenance` removes them after the period.
   In the admin app, names, email addresses, Slack users and texts people
   or agents wrote get a `data-sensitive` attribute, so that **Hide data**
   (`lib/hide-data.ts`) blurs them.
