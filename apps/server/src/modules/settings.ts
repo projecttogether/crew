@@ -1,8 +1,7 @@
 import { Hono } from "hono";
 import { appSettingsSchema, type AppSettings } from "@crew/shared/api/settings";
 import { getDb } from "../db/client";
-import { audit } from "../core/audit";
-import { notifyConfigChanged } from "../core/config-events";
+import { changeConfiguration } from "../core/config-events";
 import { getAppSettings, putSetting } from "../core/settings";
 import type { Actor } from "../auth/principal";
 import type { AppEnv } from "../http/env";
@@ -12,14 +11,16 @@ export const readAppSettings = () => getAppSettings(getDb());
 
 /** Saves the Settings page; the admin page and `cli settings apply app` call it. */
 export async function saveAppSettings(actor: Actor, input: AppSettings): Promise<AppSettings> {
-  await getDb().transaction(async (tx) => {
+  await changeConfiguration(actor, async (tx) => {
     await putSetting(tx, "app", input);
-    await audit(tx, actor, {
-      action: "settings.updated",
-      entityType: "settings",
-      summary: "Changed the settings",
-    });
-    await notifyConfigChanged(tx);
+    return {
+      value: undefined,
+      entry: {
+        action: "settings.updated",
+        entityType: "settings",
+        summary: "Changed the settings",
+      },
+    };
   });
   return input;
 }

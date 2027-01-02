@@ -7,8 +7,7 @@ import {
 } from "@crew/shared/api/github";
 import { getDb } from "../db/client";
 import { encryptSecret } from "../core/crypto";
-import { audit } from "../core/audit";
-import { notifyConfigChanged } from "../core/config-events";
+import { changeConfiguration } from "../core/config-events";
 import { getGithubCredentials, getStoredGithub, putStoredGithub, type StoredGithub } from "../core/settings";
 import type { Actor } from "../auth/principal";
 import type { AppEnv } from "../http/env";
@@ -48,7 +47,7 @@ export async function saveGithub(actor: Actor, input: GithubSettingsUpdate): Pro
       throw error;
     }
   }
-  const stored = await getDb().transaction(async (tx) => {
+  const stored = await changeConfiguration(actor, async (tx) => {
     const next: StoredGithub = { ...(await getStoredGithub(tx)) };
     const changed: string[] = [];
     if (input.appId !== undefined && input.appId !== next.appId) {
@@ -61,15 +60,17 @@ export async function saveGithub(actor: Actor, input: GithubSettingsUpdate): Pro
       changed.push("private key");
     }
     await putStoredGithub(tx, next);
-    if (changed.length > 0) {
-      await audit(tx, actor, {
-        action: "github.updated",
-        entityType: "github",
-        summary: `Changed the GitHub App: ${changed.join(", ")}`,
-      });
-    }
-    await notifyConfigChanged(tx);
-    return next;
+    return {
+      value: next,
+      entry:
+        changed.length > 0
+          ? {
+              action: "github.updated",
+              entityType: "github",
+              summary: `Changed the GitHub App: ${changed.join(", ")}`,
+            }
+          : null,
+    };
   });
   return toSettings(stored);
 }

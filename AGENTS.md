@@ -67,7 +67,8 @@ scripts/           build helpers, the dependency audit, the public repository ch
   `encryptSecret` and never returned or logged; responses show `secretHint`.
   Audit summaries never contain secrets.
 - **Configuration changes** the bot uses (agents, providers, sources, Slack,
-  GitHub, settings) call `notifyConfigChanged(tx)` in their transaction.
+  GitHub, settings) are written with `changeConfiguration`, which also records
+  the audit entry and tells the bot in the same transaction.
 - **Settings** of the admin pages (providers, knowledge sources, Slack,
   GitHub, agents, settings) are saved by exported service functions in `modules/`
   that the routes and `cli settings` both call, with an `Actor`; a new

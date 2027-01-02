@@ -12,8 +12,7 @@ import {
 } from "@crew/shared/api/agents";
 import { getDb, type Db, type DbOrTx, type Tx } from "../db/client";
 import { agents, agentTests, testRuns, type StoredTestRunItem } from "../db/schema";
-import { audit } from "../core/audit";
-import { notifyConfigChanged } from "../core/config-events";
+import { changeConfiguration } from "../core/config-events";
 import type { Actor } from "../auth/principal";
 import type { AppEnv } from "../http/env";
 import { AppError, conflict, notFound } from "../http/errors";
@@ -347,20 +346,22 @@ export async function setTestSchedule(
   agentId: string,
   schedule: TestSchedule,
 ): Promise<TestSchedule> {
-  await getDb().transaction(async (tx) => {
+  await changeConfiguration(actor, async (tx) => {
     const [row] = await tx
       .update(agents)
       .set({ testSchedule: schedule })
       .where(eq(agents.id, agentId))
       .returning({ name: agents.name });
     if (!row) throw notFound("Agent not found");
-    await audit(tx, actor, {
-      action: "agent.test_schedule",
-      entityType: "agent",
-      entityId: agentId,
-      summary: `Set the automatic test runs of agent "${row.name}" to ${schedule}`,
-    });
-    await notifyConfigChanged(tx);
+    return {
+      value: undefined,
+      entry: {
+        action: "agent.test_schedule",
+        entityType: "agent",
+        entityId: agentId,
+        summary: `Set the automatic test runs of agent "${row.name}" to ${schedule}`,
+      },
+    };
   });
   return schedule;
 }

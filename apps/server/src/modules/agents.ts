@@ -27,8 +27,7 @@ import {
   knowledgeSources,
   providers,
 } from "../db/schema";
-import { audit } from "../core/audit";
-import { notifyConfigChanged } from "../core/config-events";
+import { changeConfiguration } from "../core/config-events";
 import { getAppSettings } from "../core/settings";
 import type { Actor } from "../auth/principal";
 import type { AppEnv } from "../http/env";
@@ -227,18 +226,19 @@ export async function listAgents(): Promise<Agent[]> {
 export async function createAgent(actor: Actor, input: AgentInput): Promise<Agent> {
   const db = getDb();
   const names = await lookUpChannelNames(db, input.channels);
-  const id = await db.transaction(async (tx) => {
+  const id = await changeConfiguration(actor, async (tx) => {
     await checkReferences(tx, input, null);
     const [created] = await tx.insert(agents).values(columns(input)).returning({ id: agents.id });
     await writeLinks(tx, created!.id, input, names);
-    await audit(tx, actor, {
-      action: "agent.created",
-      entityType: "agent",
-      entityId: created!.id,
-      summary: `Created agent "${input.name}"`,
-    });
-    await notifyConfigChanged(tx);
-    return created!.id;
+    return {
+      value: created!.id,
+      entry: {
+        action: "agent.created",
+        entityType: "agent",
+        entityId: created!.id,
+        summary: `Created agent "${input.name}"`,
+      },
+    };
   });
   return loadAgent(db, id);
 }
@@ -247,7 +247,7 @@ export async function createAgent(actor: Actor, input: AgentInput): Promise<Agen
 export async function updateAgent(actor: Actor, id: string, input: AgentUpdate): Promise<Agent> {
   const db = getDb();
   const names = await lookUpChannelNames(db, input.channels);
-  await db.transaction(async (tx) => {
+  await changeConfiguration(actor, async (tx) => {
     // The row lock makes simultaneous saves of the same version wait here and
     // then see the new version, so only the first one goes through.
     const [current] = await tx
@@ -265,29 +265,33 @@ export async function updateAgent(actor: Actor, id: string, input: AgentUpdate):
       .set({ ...columns(input), version: current.version + 1, updatedAt: new Date() })
       .where(eq(agents.id, id));
     await writeLinks(tx, id, input, names);
-    await audit(tx, actor, {
-      action: "agent.updated",
-      entityType: "agent",
-      entityId: id,
-      summary: `Changed agent "${input.name}"`,
-    });
-    await notifyConfigChanged(tx);
+    return {
+      value: undefined,
+      entry: {
+        action: "agent.updated",
+        entityType: "agent",
+        entityId: id,
+        summary: `Changed agent "${input.name}"`,
+      },
+    };
   });
   return loadAgent(db, id);
 }
 
 export async function deleteAgent(actor: Actor, id: string): Promise<void> {
-  await getDb().transaction(async (tx) => {
+  await changeConfiguration(actor, async (tx) => {
     const [current] = await tx.select({ name: agents.name }).from(agents).where(eq(agents.id, id));
     if (!current) throw notFound("Agent not found");
     await tx.delete(agents).where(eq(agents.id, id));
-    await audit(tx, actor, {
-      action: "agent.deleted",
-      entityType: "agent",
-      entityId: id,
-      summary: `Deleted agent "${current.name}"`,
-    });
-    await notifyConfigChanged(tx);
+    return {
+      value: undefined,
+      entry: {
+        action: "agent.deleted",
+        entityType: "agent",
+        entityId: id,
+        summary: `Deleted agent "${current.name}"`,
+      },
+    };
   });
 }
 

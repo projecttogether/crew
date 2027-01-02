@@ -12,8 +12,7 @@ import {
 import { getDb, type DbOrTx } from "../db/client";
 import { agentKnowledgeSources, agents, knowledgeSources } from "../db/schema";
 import { encryptSecret } from "../core/crypto";
-import { audit } from "../core/audit";
-import { notifyConfigChanged } from "../core/config-events";
+import { changeConfiguration } from "../core/config-events";
 import type { Actor } from "../auth/principal";
 import type { AppEnv } from "../http/env";
 import { conflict, notFound } from "../http/errors";
@@ -76,7 +75,7 @@ export async function createKnowledgeSource(
   actor: Actor,
   input: KnowledgeSourceCreate,
 ): Promise<KnowledgeSource> {
-  const row = await getDb().transaction(async (tx) => {
+  const row = await changeConfiguration(actor, async (tx) => {
     const [created] = await tx
       .insert(knowledgeSources)
       .values({
@@ -87,13 +86,15 @@ export async function createKnowledgeSource(
         secretEncrypted: input.secret ? encryptSecret(input.secret) : null,
       })
       .returning();
-    await audit(tx, actor, {
-      action: "knowledge_source.created",
-      entityType: "knowledge_source",
-      entityId: created!.id,
-      summary: `Added knowledge source "${input.name}"`,
-    });
-    return created!;
+    return {
+      value: created!,
+      entry: {
+        action: "knowledge_source.created",
+        entityType: "knowledge_source",
+        entityId: created!.id,
+        summary: `Added knowledge source "${input.name}"`,
+      },
+    };
   });
   return toSource(row, 0);
 }
@@ -104,7 +105,7 @@ export async function updateKnowledgeSource(
   input: KnowledgeSourceUpdate,
 ): Promise<KnowledgeSource> {
   const db = getDb();
-  const row = await db.transaction(async (tx) => {
+  const row = await changeConfiguration(actor, async (tx) => {
     await load(tx, id);
     const changes: Partial<typeof knowledgeSources.$inferInsert> = { updatedAt: new Date() };
     if (input.name !== undefined) changes.name = input.name;
@@ -117,21 +118,22 @@ export async function updateKnowledgeSource(
       .set(changes)
       .where(eq(knowledgeSources.id, id))
       .returning();
-    await audit(tx, actor, {
-      action: "knowledge_source.updated",
-      entityType: "knowledge_source",
-      entityId: id,
-      summary: `Changed knowledge source "${updated!.name}"${input.secret !== undefined ? " (secret replaced)" : ""}`,
-    });
-    await notifyConfigChanged(tx);
-    return updated!;
+    return {
+      value: updated!,
+      entry: {
+        action: "knowledge_source.updated",
+        entityType: "knowledge_source",
+        entityId: id,
+        summary: `Changed knowledge source "${updated!.name}"${input.secret !== undefined ? " (secret replaced)" : ""}`,
+      },
+    };
   });
   const counts = await agentCounts(db);
   return toSource(row, counts.get(id) ?? 0);
 }
 
 export async function deleteKnowledgeSource(actor: Actor, id: string): Promise<void> {
-  await getDb().transaction(async (tx) => {
+  await changeConfiguration(actor, async (tx) => {
     const current = await load(tx, id);
     const [used] = await tx
       .select({ name: agents.name })
@@ -141,12 +143,15 @@ export async function deleteKnowledgeSource(actor: Actor, id: string): Promise<v
       .limit(1);
     if (used) throw conflict(`The agent "${used.name}" uses this knowledge source. Remove it there first.`);
     await tx.delete(knowledgeSources).where(eq(knowledgeSources.id, id));
-    await audit(tx, actor, {
-      action: "knowledge_source.deleted",
-      entityType: "knowledge_source",
-      entityId: id,
-      summary: `Deleted knowledge source "${current.name}"`,
-    });
+    return {
+      value: undefined,
+      entry: {
+        action: "knowledge_source.deleted",
+        entityType: "knowledge_source",
+        entityId: id,
+        summary: `Deleted knowledge source "${current.name}"`,
+      },
+    };
   });
 }
 
