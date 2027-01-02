@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { DEFAULT_SEARCH_API_CONFIG } from "@crew/shared/api/knowledge";
 import {
   setLlmClientFactoryForTests,
   LlmError,
@@ -149,6 +150,41 @@ describe("runThreadCheck", () => {
       "Export knows only PNG today. Mention me with 'create an issue' and I'll draft it.\n\n" +
         `:page_facing_up: <https://github.com/example-org/app/blob/${SHA}/src/export.ts#L1-L1|src/export.ts>`,
     );
+  });
+
+  it("searches the knowledge for the newest message, only once the gate speaks", async () => {
+    const repository = fetch;
+    const searches: string[] = [];
+    vi.stubGlobal("fetch", async (request: string | URL, init?: RequestInit) => {
+      if (/github\.com|codeload/.test(String(request))) return repository(request, init);
+      searches.push(String(init?.body ?? request));
+      return Response.json({
+        results: [{ title: "Exports", url: "https://kb.example.org/exports", text: "PDF is planned." }],
+      });
+    });
+    const sources = [{ id: "s1", name: "KB", config: DEFAULT_SEARCH_API_CONFIG, secret: "t" }];
+    await runThreadCheck({ agent: agent({ sources }), messages });
+    expect(searches).toHaveLength(0);
+
+    gateReply = { speak: true, reason: "The handbook covers it" };
+    toolTurns = [
+      [
+        {
+          id: "1",
+          name: FINAL_ANSWER,
+          input: { status: "note", note: "PDF is planned.", citedRefs: ["S1", "S1", "S4"] },
+        },
+      ],
+    ];
+    const result = await runThreadCheck({ agent: agent({ sources }), messages });
+    expect(searches).toHaveLength(1);
+    expect(result).toMatchObject({
+      outcome: "note",
+      citedRefs: ["S1"],
+      searchQueries: ["Customers keep asking for it."],
+      sourcesFound: 2,
+    });
+    expect(JSON.stringify(toolCalls[0]!.messages[0])).toContain("PDF is planned.");
   });
 
   it("stays silent when the note step finds nothing new", async () => {

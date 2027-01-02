@@ -1,14 +1,14 @@
 import { z } from "zod";
 import type { IssueDraftResult } from "./issue-drafts";
 import type { AgentRole, NoAnswerMode, Outcome, ReplyMode, RetrievedSource } from "@crew/shared/api/agents";
-import { LlmError, type ImageInput } from "../llm";
-import { SearchError, type SourceConnection } from "../knowledge/search-api";
+import type { ImageInput } from "../llm";
+import type { SourceConnection } from "../knowledge/search-api";
 import type { GithubRepository } from "../github/snapshot";
-import { logger } from "../logger";
 import { searchKnowledge } from "./knowledge-search";
-import { ModelCaller, userMessage, type ModelTarget } from "./model-caller";
+import { userMessage, type ModelTarget } from "./model-caller";
 import { runProductOwner } from "./product-owner";
-import { answerSchema, emptyResult, errorMessage } from "./results";
+import { answerSchema } from "./results";
+import { imagesFor, runAgent } from "./run";
 import {
   ANSWER_JSON_SCHEMA,
   answerSystemPrompt,
@@ -114,44 +114,31 @@ export async function runPipeline(input: PipelineInput): Promise<PipelineResult>
   return runSupport(input);
 }
 
-async function runSupport(input: PipelineInput): Promise<PipelineResult> {
-  const started = performance.now();
-  const caller = new ModelCaller(input.agent);
-  const images = input.agent.readImages ? input.images : [];
-  const imageNote =
-    input.imageNote ??
-    (!input.agent.readImages && input.images.length > 0 ? "The person attached an image." : null);
+function runSupport(input: PipelineInput): Promise<PipelineResult> {
+  const { agent } = input;
+  const { images, imageNote } = imagesFor(input);
   const note = [imageNote, input.underHeadline ? UNDER_HEADLINE_NOTE : null].filter(Boolean).join("\n");
   const conversation = conversationBlock(input.thread, input.question, input.mentioned, note || null);
-  const result = emptyResult();
-  const finish = () => {
-    result.provider = caller.provider;
-    result.model = caller.model;
-    result.usedFallback = caller.usedFallback;
-    result.usage = { inputTokens: caller.inputTokens, outputTokens: caller.outputTokens };
-    result.timings.totalMs = Math.round(performance.now() - started);
-    return result;
-  };
 
-  try {
-    let stepStarted = performance.now();
-    const triage = await caller.call(
-      {
-        system: triageSystemPrompt(input.agent.instructions),
-        messages: [userMessage(conversation, images)],
-        schemaName: "triage",
-        jsonSchema: TRIAGE_JSON_SCHEMA,
-      },
-      triageSchema,
+  return runAgent(agent, "agent pipeline", async ({ caller, result, timed, cited }) => {
+    const triage = await timed("triageMs", () =>
+      caller.call(
+        {
+          system: triageSystemPrompt(agent.instructions),
+          messages: [userMessage(conversation, images)],
+          schemaName: "triage",
+          jsonSchema: TRIAGE_JSON_SCHEMA,
+        },
+        triageSchema,
+      ),
     );
-    result.timings.triageMs = Math.round(performance.now() - stepStarted);
     result.reason = triage.reason.trim().slice(0, 500) || null;
     if (!triage.respond) {
       // Only a top-level message can be a headline: its thread is where the request follows.
       const topLevel = !input.inThread && input.thread.length === 0;
-      const headline = triage.headline && input.agent.headlineThreads && topLevel;
+      const headline = triage.headline && agent.headlineThreads && topLevel;
       result.outcome = headline ? "headline" : "silent";
-      return finish();
+      return;
     }
 
     const queries = triage.searchQueries
@@ -159,39 +146,26 @@ async function runSupport(input: PipelineInput): Promise<PipelineResult> {
       .filter(Boolean)
       .slice(0, 3);
     result.searchQueries = queries.length > 0 ? queries : [input.question.slice(0, 500)];
-    stepStarted = performance.now();
-    result.sources = await searchKnowledge(input.agent.sources, result.searchQueries);
-    if (input.agent.sources.length > 0) result.sourcesFound = result.sources.length;
-    result.timings.searchMs = Math.round(performance.now() - stepStarted);
+    result.sources = await timed("searchMs", () => searchKnowledge(agent.sources, result.searchQueries));
+    if (agent.sources.length > 0) result.sourcesFound = result.sources.length;
 
-    stepStarted = performance.now();
-    const answer = await caller.call(
-      {
-        system: answerSystemPrompt(input.agent.instructions),
-        messages: [userMessage(`${sourcesBlock(result.sources)}\n\n${conversation}`, images)],
-        schemaName: "answer",
-        jsonSchema: ANSWER_JSON_SCHEMA,
-      },
-      answerSchema,
+    const answer = await timed("answerMs", () =>
+      caller.call(
+        {
+          system: answerSystemPrompt(agent.instructions),
+          messages: [userMessage(`${sourcesBlock(result.sources)}\n\n${conversation}`, images)],
+          schemaName: "answer",
+          jsonSchema: ANSWER_JSON_SCHEMA,
+        },
+        answerSchema,
+      ),
     );
-    result.timings.answerMs = Math.round(performance.now() - stepStarted);
-    const refs = new Set(result.sources.map((source) => source.ref));
-    result.citedRefs = [...new Set(answer.citedRefs.map((ref) => ref.trim()))].filter((ref) => refs.has(ref));
-
     if (answer.status === "answered" && answer.answer.trim() !== "") {
       result.outcome = "answered";
       result.answer = answer.answer;
+      result.citedRefs = cited(answer.citedRefs);
     } else {
       result.outcome = "no_answer";
-      result.citedRefs = [];
     }
-    return finish();
-  } catch (error) {
-    result.outcome = "error";
-    result.error = errorMessage(error);
-    if (!(error instanceof LlmError) && !(error instanceof SearchError)) {
-      logger.error({ err: error, agentId: input.agent.id }, "agent pipeline failed");
-    }
-    return finish();
-  }
+  });
 }
